@@ -27,7 +27,10 @@ fn main() {
             };
             // hub
             tauri::async_runtime::spawn(async move {
-                hub::spawn_hub(hub_state).await;
+                if let Err(e) = hub::spawn_hub(hub_state).await {
+                    eprintln!("pi-tray hub failed: {e}");
+                    crate::toast::toast("Pi Tray", "Hub port 48217 in use \u{2014} monitoring disabled");
+                }
             });
             // reaper + tray refresh + transition toast (working->idle)
             {

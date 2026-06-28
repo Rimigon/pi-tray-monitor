@@ -3,6 +3,7 @@ $ErrorActionPreference = 'Stop'
 $path = "$env:APPDATA\Code\User\keybindings.json"
 if (-not (Test-Path $path)) { "[" | Out-File -Encoding utf8 $path }
 $txt = Get-Content $path -Raw
+if ([string]::IsNullOrWhiteSpace($txt)) { $txt = "[]" }
 if ($txt -match '13;2u') { Write-Host "Already configured"; exit 0 }
 $entry = @'
 ,{

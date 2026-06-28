@@ -57,10 +57,11 @@ async fn client_loop(mut socket: WebSocket, st: HubState) {
     }
 }
 
-pub async fn spawn_hub(state: HubState) {
+pub async fn spawn_hub(state: HubState) -> Result<(), std::io::Error> {
     let app = build_router(state);
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:48217").await.unwrap();
-    axum::serve(listener, app).await.unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:48217").await?;
+    axum::serve(listener, app).await?;
+    Ok(())
 }
 
 #[cfg(test)]
