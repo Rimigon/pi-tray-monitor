@@ -49,7 +49,7 @@ fn main() {
                         // toast при переходе working -> idle
                         for s in &snap {
                             let before = prev.get(&s.session_file).cloned().unwrap_or_default();
-                            if before == "working" && s.status == "idle" {
+                            if before == "working" && matches!(s.status.as_str(), "idle" | "done") {
                                 let name = s
                                     .session_name
                                     .clone()
