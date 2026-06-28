@@ -1,0 +1,22 @@
+[package]
+name = "pi-tray-monitor"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "pi_tray_monitor_lib"
+path = "src/lib.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+axum = { version = "0.7", features = ["ws"] }
+tower = "0.5"
+tower-http = { version = "0.6", features = ["cors"] }
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-build = { version = "2" }
+winrt-notification = "0.1"
+
+[build-dependencies]
+tauri-build = "2"

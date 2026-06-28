@@ -1,0 +1,173 @@
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Report {
+    Register {
+        session_file: String,
+        pid: u32,
+        cwd: String,
+        session_name: Option<String>,
+        model: Option<String>,
+        thinking_level: Option<String>,
+    },
+    Event {
+        session_file: String,
+        status: String,           // working|idle|needs-you|error|done
+        detail: Option<String>,   // краткое описание (last tool / message)
+        model: Option<String>,
+        thinking_level: Option<String>,
+        context_pct: Option<f32>,
+        cost: Option<f64>,
+        tokens_in: Option<u64>,
+        tokens_out: Option<u64>,
+        message_count: Option<u32>,
+        turn_index: Option<u32>,
+    },
+    Heartbeat { session_file: String },
+    Unregister { session_file: String },
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SessionView {
+    pub session_file: String,
+    pub pid: u32,
+    pub cwd: String,
+    pub session_name: Option<String>,
+    pub model: Option<String>,
+    pub thinking_level: Option<String>,
+    pub status: String,
+    pub detail: Option<String>,
+    pub context_pct: Option<f32>,
+    pub cost: Option<f64>,
+    pub tokens_in: Option<u64>,
+    pub tokens_out: Option<u64>,
+    pub message_count: Option<u32>,
+    pub turn_index: Option<u32>,
+    pub last_seen_ms: u128,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Aggregate {
+    pub total: usize,
+    pub working: usize,
+    pub needs_you: usize,
+    pub error: usize,
+    pub idle: usize,
+    pub priority: String, // error > needs-you > working > idle | calm
+}
+
+pub const HEARTBEAT_TIMEOUT: Duration = Duration::from_secs(20);
+
+pub struct SessionStore {
+    sessions: HashMap<String, SessionView>,
+}
+
+impl Default for SessionStore {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl SessionStore {
+    pub fn new() -> Self { Self { sessions: HashMap::new() } }
+
+    pub fn handle_report(&mut self, r: Report, _now: Instant) {
+        match r {
+            Report::Register { session_file, pid, cwd, session_name, model, thinking_level } => {
+                let view = SessionView {
+                    session_file: session_file.clone(), pid, cwd, session_name,
+                    model, thinking_level, status: "idle".into(), detail: None,
+                    context_pct: None, cost: None, tokens_in: None, tokens_out: None,
+                    message_count: None, turn_index: None, last_seen_ms: 0,
+                };
+                self.sessions.insert(session_file, view);
+            }
+            Report::Event { session_file, status, detail, model, thinking_level,
+                context_pct, cost, tokens_in, tokens_out, message_count, turn_index } => {
+                if let Some(v) = self.sessions.get_mut(&session_file) {
+                    v.status = status; v.detail = detail;
+                    if model.is_some() { v.model = model; }
+                    if thinking_level.is_some() { v.thinking_level = thinking_level; }
+                    v.context_pct = context_pct; v.cost = cost;
+                    v.tokens_in = tokens_in; v.tokens_out = tokens_out;
+                    v.message_count = message_count; v.turn_index = turn_index;
+                    v.last_seen_ms = 0;
+                }
+            }
+            Report::Heartbeat { session_file } => {
+                if let Some(v) = self.sessions.get_mut(&session_file) { v.last_seen_ms = 0; }
+            }
+            Report::Unregister { session_file } => { self.sessions.remove(&session_file); }
+        }
+    }
+
+    pub fn tick_reaper(&mut self, _now: Instant) {
+        self.sessions.values_mut().for_each(|v| v.last_seen_ms += 1000);
+        self.sessions.retain(|_, v| v.last_seen_ms <= HEARTBEAT_TIMEOUT.as_millis());
+    }
+
+    pub fn snapshot(&self) -> Vec<SessionView> { self.sessions.values().cloned().collect() }
+
+    pub fn aggregate(&self) -> Aggregate {
+        let (mut w, mut n, mut e, mut i) = (0,0,0,0);
+        for s in self.sessions.values() {
+            match s.status.as_str() {
+                "working" => w += 1,
+                "needs-you" => n += 1,
+                "error" => e += 1,
+                _ => i += 1,
+            }
+        }
+        let priority = if e>0 {"error"} else if n>0 {"needs-you"}
+            else if w>0 {"working"} else if self.sessions.is_empty() {"calm"} else {"idle"};
+        Aggregate { total: self.sessions.len(), working: w, needs_you: n, error: e, idle: i, priority: priority.into() }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+
+    fn reg(sf: &str) -> Report {
+        Report::Register { session_file: sf.into(), pid: 1, cwd: "/p".into(),
+            session_name: None, model: None, thinking_level: None }
+    }
+
+    #[test]
+    fn register_then_event_updates_status() {
+        let mut s = SessionStore::new();
+        s.handle_report(reg("/a.jsonl"), Instant::now());
+        s.handle_report(Report::Event { session_file: "/a.jsonl".into(), status: "working".into(),
+            detail: Some("bash".into()), model: None, thinking_level: None, context_pct: None,
+            cost: None, tokens_in: None, tokens_out: None, message_count: None, turn_index: None }, Instant::now());
+        let agg = s.aggregate();
+        assert_eq!(agg.working, 1);
+        assert_eq!(agg.priority, "working");
+    }
+
+    #[test]
+    fn priority_error_beats_needs_you() {
+        let mut s = SessionStore::new();
+        s.handle_report(reg("/a.jsonl"), Instant::now());
+        s.handle_report(reg("/b.jsonl"), Instant::now());
+        s.handle_report(Report::Event { session_file: "/a.jsonl".into(), status: "needs-you".into(),
+            detail: None, model: None, thinking_level: None, context_pct: None, cost: None,
+            tokens_in: None, tokens_out: None, message_count: None, turn_index: None }, Instant::now());
+        s.handle_report(Report::Event { session_file: "/b.jsonl".into(), status: "error".into(),
+            detail: None, model: None, thinking_level: None, context_pct: None, cost: None,
+            tokens_in: None, tokens_out: None, message_count: None, turn_index: None }, Instant::now());
+        assert_eq!(s.aggregate().priority, "error");
+    }
+
+    #[test]
+    fn reaper_drops_dead_sessions() {
+        let mut s = SessionStore::new();
+        s.handle_report(reg("/a.jsonl"), Instant::now());
+        for _ in 0..25 { s.tick_reaper(Instant::now()); } // >20s
+        assert!(s.snapshot().is_empty());
+    }
+}
