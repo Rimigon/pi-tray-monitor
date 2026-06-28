@@ -1,0 +1,5 @@
+target/
+node_modules/
+.superpowers/sdd/*.diff
+.superpowers/sdd/task-*-brief.md
+.superpowers/sdd/task-*-report.md
