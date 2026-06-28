@@ -12,10 +12,11 @@ $entry = @'
   "when": "terminalFocus"
 }
 '@
-if ($txt.TrimEnd() -match '\]\s*$') {
-  $txt = $txt.TrimEnd().TrimEnd(']').TrimEnd() + $entry + "`n]"
-} else {
+$core = $txt.TrimEnd().TrimEnd(']').TrimEnd()
+if ($core -eq "[") {
   $txt = "[" + $entry.TrimStart(',') + "`n]"
+} else {
+  $txt = $core + $entry + "`n]"
 }
 Set-Content -Path $path -Value $txt -Encoding utf8
 Write-Host "VS Code keybinding for pi Shift+Enter added."
