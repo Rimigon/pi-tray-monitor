@@ -1,0 +1,89 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod store;
+mod hub;
+mod tray;
+mod toast;
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use store::SessionStore;
+use tauri::Manager;
+use tokio::sync::{Mutex, broadcast};
+
+#[derive(Clone)]
+struct AppState {
+    store: Arc<Mutex<SessionStore>>,
+    tx: broadcast::Sender<String>,
+}
+
+fn main() {
+    tauri::Builder::default()
+        .setup(|app| {
+            let store = Arc::new(Mutex::new(SessionStore::new()));
+            let (tx, _rx) = broadcast::channel::<String>(64);
+            let hub_state = hub::HubState {
+                store: store.clone(),
+                tx: tx.clone(),
+            };
+            // hub
+            tauri::async_runtime::spawn(async move {
+                hub::spawn_hub(hub_state).await;
+            });
+            // reaper + tray refresh + transition toast (working->idle)
+            {
+                let apph = app.handle().clone();
+                let store = store.clone();
+                let txr = tx.clone();
+                tauri::async_runtime::spawn(async move {
+                    let mut prev: HashMap<String, String> = HashMap::new();
+                    loop {
+                        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                        let (agg, snap) = {
+                            let mut s = store.lock().await;
+                            s.tick_reaper(std::time::Instant::now());
+                            let v: Vec<_> = s.snapshot();
+                            let snap = serde_json::to_string(&v).unwrap_or_default();
+                            let _ = txr.send(snap);
+                            (s.aggregate(), v)
+                        };
+                        // toast при переходе working -> idle
+                        for s in &snap {
+                            let before = prev.get(&s.session_file).cloned().unwrap_or_default();
+                            if before == "working" && s.status == "idle" {
+                                let name = s
+                                    .session_name
+                                    .clone()
+                                    .unwrap_or_else(|| {
+                                        s.session_file
+                                            .split([std::path::MAIN_SEPARATOR, '/', '\\'])
+                                            .next_back()
+                                            .unwrap_or("")
+                                            .to_string()
+                                    });
+                                toast::toast("Pi", &format!("{} ready", name));
+                            }
+                            if s.status == "error" && before != "error" {
+                                toast::toast("Pi", "Error in session");
+                            }
+                            prev.insert(s.session_file.clone(), s.status.clone());
+                        }
+                        tray::apply_aggregate(&apph, &agg);
+                    }
+                });
+            }
+            tray::build_tray(app.handle())?;
+            app.manage(AppState { store, tx });
+            Ok(())
+        })
+        .on_window_event(|win, e| {
+            if win.label() == "list" {
+                if let tauri::WindowEvent::CloseRequested { api, .. } = e {
+                    // скрывать вместо закрытия
+                    let _ = win.hide();
+                    api.prevent_close();
+                }
+            }
+        })
+        .run(tauri::generate_context!())
+        .expect("error while running pi-tray-monitor");
+}

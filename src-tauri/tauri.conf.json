@@ -1,0 +1,15 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Pi Tray Monitor",
+  "version": "0.1.0",
+  "identifier": "com.earendil.pitray",
+  "build": { "frontendDist": "../src" },
+  "app": {
+    "windows": [{
+      "label": "list", "title": "Pi sessions", "width": 900, "height": 600,
+      "visible": false, "decorations": true
+    }],
+    "security": { "capabilities": ["default"] }
+  },
+  "bundle": { "active": true, "targets": ["msi"], "icon": ["icons/icon.png"] }
+}

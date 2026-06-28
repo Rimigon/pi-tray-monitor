@@ -1,4 +1,5 @@
 target/
+src-tauri/gen/
 node_modules/
 .superpowers/sdd/*.diff
 .superpowers/sdd/task-*-brief.md
