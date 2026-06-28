@@ -1,0 +1,2 @@
+{ "name": "pi-tray-reporter", "private": true, "type": "module",
+  "scripts": { "test": "node --test --experimental-strip-types test/*.test.ts" } }
