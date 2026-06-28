@@ -1,33 +1,9 @@
-<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<title>Pi sessions</title>
-<style>
-  body { margin: 0; font: 14px/1.4 system-ui, sans-serif; background: #fff; color: #111; }
-  #app { padding: 12px; white-space: pre-wrap; word-break: break-word; }
-</style>
-</head>
+<!doctype html><html lang="ru"><head><meta charset="utf-8">
+<link rel="stylesheet" href="styles.css"><title>Pi sessions</title></head>
 <body>
-<div id="app">Connecting to hub…</div>
-<script>
-  (function () {
-    var el = document.getElementById("app");
-    function render(text) {
-      // Clear and set text safely (no innerHTML -> no XSS).
-      while (el.firstChild) el.removeChild(el.firstChild);
-      el.appendChild(document.createTextNode(text));
-    }
-    function connect() {
-      var host = location.hostname || "127.0.0.1";
-      var url = "ws://" + host + ":48217/stream";
-      var ws = new WebSocket(url);
-      ws.onmessage = function (ev) { render(ev.data); };
-      ws.onclose = function () { render("Disconnected. Reconnecting…"); setTimeout(connect, 2000); };
-      ws.onerror = function () { ws.close(); };
-    }
-    connect();
-  })();
-</script>
-</body>
-</html>
+<header><h1>Pi sessions</h1><div id="agg"></div></header>
+<div id="filters"><input id="search" placeholder="search name/cwd..."></div>
+<table><thead><tr><th>●</th><th>Name</th><th>cwd</th><th>Status</th><th>Model</th><th>Now</th><th>ctx%</th><th>$</th><th>pid</th></tr></thead>
+<tbody id="rows"></tbody></table>
+<script src="app.js"></script>
+</body></html>

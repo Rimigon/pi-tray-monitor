@@ -1,8 +1,8 @@
 use crate::store::Aggregate;
 use tauri::{
-    AppHandle, Manager,
     menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::TrayIconBuilder,
+    AppHandle, Manager,
 };
 
 pub fn build_tray(app: &AppHandle) -> tauri::Result<()> {
