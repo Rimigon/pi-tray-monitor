@@ -1,0 +1,99 @@
+use axum::{
+    extract::ws::{Message, WebSocket, WebSocketUpgrade},
+    extract::State,
+    response::IntoResponse,
+    routing::{get, post},
+    Router, Json,
+};
+use serde_json::json;
+use std::sync::Arc;
+use tokio::sync::{Mutex, broadcast};
+use crate::store::{Report, SessionStore};
+
+#[derive(Clone)]
+pub struct HubState {
+    pub store: Arc<Mutex<SessionStore>>,
+    pub tx: broadcast::Sender<String>, // JSON snapshot diff
+}
+
+pub fn build_router(state: HubState) -> Router {
+    Router::new()
+        .route("/report", post(report))
+        .route("/state", get(get_state))
+        .route("/stream", get(stream))
+        .with_state(state)
+}
+
+async fn report(State(st): State<HubState>, body: Json<serde_json::Value>) -> impl IntoResponse {
+    let report: Report = match serde_json::from_value(body.0) {
+        Ok(r) => r,
+        Err(_) => return (axum::http::StatusCode::BAD_REQUEST, "bad report"),
+    };
+    let view_json = {
+        let mut store = st.store.lock().await;
+        store.handle_report(report, std::time::Instant::now());
+        serde_json::to_string(&store.snapshot()).unwrap_or_default()
+    };
+    let _ = st.tx.send(view_json);
+    (axum::http::StatusCode::OK, "ok")
+}
+
+async fn get_state(State(st): State<HubState>) -> impl IntoResponse {
+    let store = st.store.lock().await;
+    Json(json!({ "sessions": store.snapshot(), "aggregate": store.aggregate() }))
+}
+
+async fn stream(ws: WebSocketUpgrade, State(st): State<HubState>) -> impl IntoResponse {
+    ws.on_upgrade(|socket| client_loop(socket, st))
+}
+
+async fn client_loop(mut socket: WebSocket, st: HubState) {
+    // отправить снимок при подключении
+    let initial = { let s = st.store.lock().await; serde_json::to_string(&s.snapshot()).unwrap_or_default() };
+    if socket.send(Message::Text(initial)).await.is_err() { return; }
+    let mut rx = st.tx.subscribe();
+    while let Ok(msg) = rx.recv().await {
+        if socket.send(Message::Text(msg)).await.is_err() { break; }
+    }
+}
+
+pub async fn spawn_hub(state: HubState) {
+    let app = build_router(state);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:48217").await.unwrap();
+    axum::serve(listener, app).await.unwrap();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::SessionStore;
+    use tower::ServiceExt;
+
+    fn state() -> HubState {
+        let store = Arc::new(Mutex::new(SessionStore::new()));
+        let (tx, _rx) = broadcast::channel::<String>(64);
+        HubState { store, tx }
+    }
+
+    #[tokio::test]
+    async fn report_then_state_returns_session() {
+        let st = state();
+        let app = build_router(st.clone());
+        let body = json!({
+            "type": "register",
+            "session_file": "/a.jsonl", "pid": 42, "cwd": "/p",
+            "session_name": null, "model": null, "thinking_level": null
+        });
+        let resp = app.clone().oneshot(
+            axum::http::Request::builder().method("POST").uri("/report")
+            .header("content-type", "application/json").body(axum::body::Body::from(body.to_string())).unwrap()
+        ).await.unwrap();
+        assert_eq!(resp.status(), 200);
+        let resp = app.oneshot(
+            axum::http::Request::builder().method("GET").uri("/state").body(axum::body::Body::empty()).unwrap()
+        ).await.unwrap();
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(v["sessions"][0]["session_file"], "/a.jsonl");
+    }
+}
