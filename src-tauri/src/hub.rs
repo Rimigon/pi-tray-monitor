@@ -23,11 +23,18 @@ pub struct HubState {
 const STATS_TTL_SECS: u64 = 300;
 
 pub fn build_router(state: HubState) -> Router {
+    // CORS: webview живёт на origin http(s)://tauri.localhost, а хаб на 127.0.0.1:48217 —
+    // cross-origin fetch без этих заголовков блокируется браузером (WS обходит CORS, fetch — нет).
+    let cors = tower_http::cors::CorsLayer::new()
+        .allow_origin(tower_http::cors::Any)
+        .allow_methods(tower_http::cors::Any)
+        .allow_headers(tower_http::cors::Any);
     Router::new()
         .route("/report", post(report))
         .route("/state", get(get_state))
         .route("/stats", get(get_stats))
         .route("/stream", get(stream))
+        .layer(cors)
         .with_state(state)
 }
 

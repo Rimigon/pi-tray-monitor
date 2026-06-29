@@ -17,14 +17,26 @@
       </header>
 
       <nav class="tabs">
-        <button id="tab-sessions" class="tab active" type="button">Сессии</button>
+        <button id="tab-sessions" class="tab active" type="button">
+          Сессии
+        </button>
         <button id="tab-stats" class="tab" type="button">Статистика</button>
       </nav>
 
       <section id="view-sessions" class="view">
-        <section id="stats-chips" class="stats" aria-label="Сводка по статусам"></section>
+        <section
+          id="stats-chips"
+          class="stats"
+          aria-label="Сводка по статусам"
+        ></section>
         <section class="toolbar">
-          <input id="search" class="search" type="search" placeholder="Поиск по имени или папке…" autocomplete="off" />
+          <input
+            id="search"
+            class="search"
+            type="search"
+            placeholder="Поиск по имени или папке…"
+            autocomplete="off"
+          />
         </section>
         <section class="card">
           <table class="grid">
@@ -44,13 +56,18 @@
           </table>
           <div id="empty" class="empty" hidden>
             <div class="empty-title">Нет активных сессий</div>
-            <div class="empty-sub">Запустите <code>pi</code> в любом терминале — сессия появится здесь.</div>
+            <div class="empty-sub">
+              Запустите <code>pi</code> в любом терминале — сессия появится
+              здесь.
+            </div>
           </div>
         </section>
       </section>
 
       <section id="view-stats" class="view" hidden>
-        <div id="stats-loading" class="empty">Собираю статистику по сессиям…</div>
+        <div id="stats-loading" class="empty">
+          Собираю статистику по сессиям…
+        </div>
         <div id="stats-body" hidden></div>
       </section>
     </div>
