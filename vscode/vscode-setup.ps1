@@ -4,7 +4,7 @@ $path = "$env:APPDATA\Code\User\keybindings.json"
 if (-not (Test-Path $path)) { "[" | Out-File -Encoding utf8 $path }
 $txt = Get-Content $path -Raw
 if ([string]::IsNullOrWhiteSpace($txt)) { $txt = "[]" }
-if ($txt -match '13;2u') { Write-Host "Already configured"; exit 0 }
+if ($txt -match '13;2u') { Write-Host "Уже настроено"; exit 0 }
 $entry = @'
 ,{
   "key": "shift+enter",
@@ -20,4 +20,4 @@ if ($core -eq "[") {
   $txt = $core + $entry + "`n]"
 }
 Set-Content -Path $path -Value $txt -Encoding utf8
-Write-Host "VS Code keybinding for pi Shift+Enter added."
+Write-Host "Добавлена привязка Shift+Enter для pi в терминале VS Code."

@@ -6,7 +6,7 @@
   "build": { "frontendDist": "../src" },
   "app": {
     "windows": [{
-      "label": "list", "title": "Pi sessions", "width": 900, "height": 600,
+      "label": "list", "title": "Pi — сессии", "width": 900, "height": 600,
       "visible": false, "decorations": true
     }],
     "security": { "capabilities": ["default"] }

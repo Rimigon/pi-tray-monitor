@@ -13,7 +13,7 @@ export function describeStatus(e: Evt): { status: string; detail?: string } {
       return { status: "working", detail: e.toolName };
     }
     case "tool_result": return e.isError ? { status: "error" } : { status: "working" };
-    case "session_compact": return { status: "working", detail: "compaction" };
+    case "session_compact": return { status: "working", detail: "компактизация" };
     default: return { status: "working" };
   }
 }

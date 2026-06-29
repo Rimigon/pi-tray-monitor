@@ -3,6 +3,16 @@ const agg = document.getElementById("agg");
 const search = document.getElementById("search");
 let sessions = [];
 
+// Статусы приходят с бэкенда как wire-формат (working/idle/needs-you/error/done);
+// для отображения переводим их в русские метки, класс точки оставляем по исходному статусу.
+const STATUS_RU = {
+	working: "работает",
+	idle: "ожидание",
+	"needs-you": "нужен ответ",
+	error: "ошибка",
+	done: "готово",
+};
+
 function render() {
 	const q = search.value.toLowerCase();
 	const order = { "needs-you": 0, error: 1, working: 2, idle: 3 };
@@ -23,7 +33,7 @@ function render() {
       <td><span class="dot ${esc(s.status)}"></span></td>
       <td>${esc(name)} <div class="meta">${esc(s.session_file)}</div></td>
       <td>${esc(short(s.cwd))}</td>
-      <td>${esc(s.status)}</td>
+      <td>${esc(STATUS_RU[s.status] || s.status)}</td>
       <td>${esc(model)}</td>
       <td>${esc(s.detail || "")}</td>
       <td>${s.context_pct == null ? "—" : s.context_pct.toFixed(0)}</td>
@@ -31,7 +41,7 @@ function render() {
       <td>${s.pid}</td></tr>`;
 			})
 			.join("") || '<tr><td colspan="9">Нет активных сессий</td></tr>';
-	agg.textContent = `${sessions.length} session(s)`;
+	agg.textContent = `Сессий: ${sessions.length}`;
 }
 function esc(s) {
 	return String(s).replace(

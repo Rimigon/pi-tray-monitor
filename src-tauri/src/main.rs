@@ -28,8 +28,8 @@ fn main() {
             // hub
             tauri::async_runtime::spawn(async move {
                 if let Err(e) = hub::spawn_hub(hub_state).await {
-                    eprintln!("pi-tray hub failed: {e}");
-                    crate::toast::toast("Pi Tray", "Hub port 48217 in use \u{2014} monitoring disabled");
+                    eprintln!("Ошибка хаба pi-tray: {e}");
+                    crate::toast::toast("Pi в трее", "Порт 48217 занят — мониторинг отключён");
                 }
             });
             // reaper + tray refresh + transition toast (working->idle)
@@ -63,10 +63,10 @@ fn main() {
                                             .unwrap_or("")
                                             .to_string()
                                     });
-                                toast::toast("Pi", &format!("{} ready", name));
+                                toast::toast("Pi", &format!("{} готов к вводу", name));
                             }
                             if s.status == "error" && before != "error" {
-                                toast::toast("Pi", "Error in session");
+                                toast::toast("Pi", "Ошибка в сессии");
                             }
                             prev.insert(s.session_file.clone(), s.status.clone());
                         }
