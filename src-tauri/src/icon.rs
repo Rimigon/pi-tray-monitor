@@ -5,7 +5,7 @@
 // видно не только «сколько», но и «кто чем занят»: напр. 2 сессии — одна
 // работает (синяя дуга), одна ждёт (зелёная дуга), центр «2».
 
-use image::{DynamicImage, ImageBuffer, Rgba, ImageFormat};
+use image::{DynamicImage, ImageBuffer, ImageFormat, Rgba};
 use std::io::Cursor;
 
 const W: u32 = 64;
@@ -15,21 +15,24 @@ const CY: i32 = 32;
 const RO: i32 = 30; // внешний радиус кольца
 const RI: i32 = 20; // внутренний радиус кольца (радиус центрального диска)
 
-// Палитра статусов (RGBA).
+// Палитра статусов (RGBA). Высококонтрастная: «простой» — серый (тишина),
+// «работает» — насыщенный синий, «нужен ответ» — оранжевый, «ошибка» — красный,
+// «готово» — зелёный. Серый idle чётко отделён от синего working.
 fn status_color(status: &str) -> [u8; 4] {
     match status {
-        "error" => [197, 48, 48, 255],     // #c53030
-        "needs-you" => [205, 97, 51, 255], // #cd6133
-        "working" => [43, 108, 176, 255],  // #2b6cb0
-        "idle" => [47, 133, 90, 255],      // #2f855a
-        "done" => [47, 133, 90, 255],      // готово = зелёный
-        _ => [130, 138, 150, 255],         // серый (calm/прочее)
+        "error" => [220, 38, 38, 255],     // #dc2626
+        "needs-you" => [234, 88, 12, 255], // #ea580c
+        "working" => [37, 99, 235, 255],   // #2563eb
+        "idle" => [100, 116, 139, 255],    // #64748b (slate)
+        "done" => [22, 163, 74, 255],      // #16a34a
+        _ => [148, 163, 184, 255],         // calm #94a3b8
     }
 }
 
-const CALM: [u8; 4] = [130, 138, 150, 255];
-const CENTER: [u8; 4] = [31, 36, 48, 255]; // тёмный центральный диск
+const CALM: [u8; 4] = [148, 163, 184, 255]; // серый (нет сессий)
+const CENTER: [u8; 4] = [17, 24, 39, 255];   // тёмный центральный диск
 const WHITE: [u8; 4] = [255, 255, 255, 255];
+const SEP: [u8; 4] = [17, 24, 39, 255];      // тёмный разделитель между дугами
 
 // 3×5 шрифт для цифр (каждая строка — 3 бита).
 const DIGITS: [[u8; 5]; 10] = [
@@ -115,9 +118,17 @@ pub fn render_icon(statuses: &[String]) -> Vec<u8> {
                     if a < 0.0 {
                         a += 2.0 * std::f32::consts::PI;
                     }
-                    let idx = ((a / seg) as usize).min(n - 1);
-                    let c = status_color(&statuses[idx]);
-                    put(&mut img, x as i32, y as i32, c);
+                    let f = a / seg;
+                    // Тёмный разделитель на границах дуг (только когда сессий > 1),
+                    // чтобы соседние сегменты чётко читались.
+                    let frac = f - f.floor();
+                    if n > 1 && !(0.07..=0.93).contains(&frac) {
+                        put(&mut img, x as i32, y as i32, SEP);
+                    } else {
+                        let idx = (f as usize).min(n - 1);
+                        let c = status_color(&statuses[idx]);
+                        put(&mut img, x as i32, y as i32, c);
+                    }
                 } else if d2 > ro2 && d2 <= (RO as f32 + 1.0) * (RO as f32 + 1.0) {
                     // светлая обводка
                     put(&mut img, x as i32, y as i32, [255, 255, 255, 70]);
@@ -162,7 +173,11 @@ mod tests {
         assert!(is_png(&render_icon(&["working".into()])));
         assert!(is_png(&render_icon(&["working".into(), "idle".into()])));
         assert!(is_png(&render_icon(&[
-            "working".into(), "idle".into(), "needs-you".into(), "error".into(), "done".into()
+            "working".into(),
+            "idle".into(),
+            "needs-you".into(),
+            "error".into(),
+            "done".into()
         ])));
         // много — не падает, ограничивается «99»
         let many: Vec<String> = (0..120).map(|_| "working".into()).collect();

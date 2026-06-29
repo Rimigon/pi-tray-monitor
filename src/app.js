@@ -27,7 +27,7 @@ function short(p) {
 function ctxColor(pct) {
 	if (pct >= 90) return "var(--error)";
 	if (pct >= 70) return "var(--needs)";
-	return "var(--idle)";
+	return "var(--done)";
 }
 
 function renderStats(agg) {
