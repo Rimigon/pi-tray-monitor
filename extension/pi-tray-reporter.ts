@@ -67,7 +67,7 @@ export default function (pi: ExtensionAPI) {
 		if (!heartbeat)
 			heartbeat = setInterval(
 				() => post({ type: "heartbeat", session_file: sessionFile }),
-				5000,
+				3000,
 			);
 	});
 

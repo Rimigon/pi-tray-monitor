@@ -63,10 +63,11 @@ pub struct Aggregate {
     pub priority: String, // error > needs-you > working > idle | calm
 }
 
-pub const HEARTBEAT_TIMEOUT: Duration = Duration::from_secs(20);
+pub const HEARTBEAT_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub struct SessionStore {
     sessions: HashMap<String, SessionView>,
+    last_tick: Option<Instant>,
 }
 
 impl Default for SessionStore {
@@ -79,6 +80,7 @@ impl SessionStore {
     pub fn new() -> Self {
         Self {
             sessions: HashMap::new(),
+            last_tick: None,
         }
     }
 
@@ -153,12 +155,22 @@ impl SessionStore {
         }
     }
 
-    pub fn tick_reaper(&mut self, _now: Instant) {
-        self.sessions
-            .values_mut()
-            .for_each(|v| v.last_seen_ms += 1000);
-        self.sessions
-            .retain(|_, v| v.last_seen_ms <= HEARTBEAT_TIMEOUT.as_millis());
+    pub fn tick_reaper(&mut self, now: Instant) {
+        // Учитываем РЕАЛЬНОЕ прошедшее время с прошлого тика, чтобы таймаут
+        // был точным независимо от каденса вызова (раньше добавляли +1000мс
+        // за вызов при каденсе 2с — таймаут 20с превращался в ~40с).
+        let elapsed = self
+            .last_tick
+            .map(|t| now.saturating_duration_since(t).as_millis())
+            .unwrap_or(0);
+        self.last_tick = Some(now);
+        if elapsed > 0 {
+            self.sessions
+                .values_mut()
+                .for_each(|v| v.last_seen_ms += elapsed);
+            self.sessions
+                .retain(|_, v| v.last_seen_ms <= HEARTBEAT_TIMEOUT.as_millis());
+        }
     }
 
     pub fn snapshot(&self) -> Vec<SessionView> {
@@ -282,9 +294,21 @@ mod tests {
     fn reaper_drops_dead_sessions() {
         let mut s = SessionStore::new();
         s.handle_report(reg("/a.jsonl"), Instant::now());
-        for _ in 0..25 {
-            s.tick_reaper(Instant::now());
-        } // >20s
+        // Двигаем синтетическое время вперёд на 12с (HEARTBEAT_TIMEOUT = 10с):
+        // первый tick_reaper задаёт last_tick, второй прибавляет elapsed > таймаута.
+        let base = Instant::now();
+        s.tick_reaper(base); // зафиксировать точку отсчёта (elapsed = 0)
+        s.tick_reaper(base + std::time::Duration::from_secs(12)); // +12с -> вылет
         assert!(s.snapshot().is_empty());
+    }
+
+    #[test]
+    fn reaper_keeps_session_within_timeout() {
+        let mut s = SessionStore::new();
+        s.handle_report(reg("/keep.jsonl"), Instant::now());
+        let base = Instant::now();
+        s.tick_reaper(base);
+        s.tick_reaper(base + std::time::Duration::from_secs(8)); // < 10с
+        assert_eq!(s.snapshot().len(), 1);
     }
 }

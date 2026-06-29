@@ -41,7 +41,7 @@ fn main() {
                 tauri::async_runtime::spawn(async move {
                     let mut prev: HashMap<String, String> = HashMap::new();
                     loop {
-                        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
                         let (agg, snap) = {
                             let mut s = store.lock().await;
                             s.tick_reaper(std::time::Instant::now());
