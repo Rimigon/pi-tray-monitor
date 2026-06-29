@@ -209,7 +209,10 @@ pub fn scan() -> Stats {
                     row.messages += 1;
                     let d = day_of(ts);
                     if !d.is_empty() {
-                        let dp = day_map.entry(d.clone()).or_insert_with(|| DayPoint { day: d, ..Default::default() });
+                        let dp = day_map.entry(d.clone()).or_insert_with(|| DayPoint {
+                            day: d,
+                            ..Default::default()
+                        });
                         dp.messages += 1;
                         active_days.insert(dp.day.clone());
                     }
