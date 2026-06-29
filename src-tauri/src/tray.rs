@@ -1,6 +1,6 @@
 use crate::store::Aggregate;
 use tauri::{
-    menu::{Menu, MenuItem, PredefinedMenuItem},
+    menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
     tray::TrayIconBuilder,
     AppHandle, Manager,
 };
@@ -23,23 +23,41 @@ fn priority_ru(priority: &str) -> &'static str {
 pub fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let menu = Menu::new(app)?;
     let open = MenuItem::with_id(app, "open", "Открыть список", true, None::<&str>)?;
+    let autostart = CheckMenuItem::with_id(
+        app,
+        "autostart",
+        "Автозапуск с Windows",
+        true,
+        crate::autostart::is_enabled(),
+        None::<&str>,
+    )?;
     let quit = MenuItem::with_id(app, "quit", "Выход", true, None::<&str>)?;
     menu.append(&open)?;
+    menu.append(&autostart.clone())?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
     menu.append(&quit)?;
     let png = crate::icon::render_icon(&[]);
     let icon = tauri::image::Image::from_bytes(&png)
         .map_err(|e| tauri::Error::AssetNotFound(format!("tray icon: {e}")))?;
+    let autostart_item = autostart.clone();
     TrayIconBuilder::with_id("main")
         .icon(icon)
         .menu(&menu)
         .tooltip("Pi в трее — спокойно")
-        .on_menu_event(|app, e| match e.id.as_ref() {
+        .on_menu_event(move |app, e| match e.id.as_ref() {
             "open" => {
                 if let Some(w) = app.get_webview_window("list") {
                     let _ = w.show();
                     let _ = w.set_focus();
                 }
+            }
+            "autostart" => {
+                // Переключить автозапуск и синхронизировать галку.
+                let want = !crate::autostart::is_enabled();
+                if let Err(err) = crate::autostart::set_enabled(want) {
+                    eprintln!("autostart: {err}");
+                }
+                let _ = autostart_item.set_checked(crate::autostart::is_enabled());
             }
             "quit" => {
                 app.exit(0);

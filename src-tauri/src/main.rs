@@ -4,6 +4,7 @@ mod hub;
 mod tray;
 mod toast;
 mod icon;
+mod autostart;
 
 use std::collections::HashMap;
 use std::sync::Arc;
