@@ -1,9 +1,49 @@
-<!doctype html><html lang="ru"><head><meta charset="utf-8">
-<link rel="stylesheet" href="styles.css"><title>Pi — сессии</title></head>
-<body>
-<header><h1>Pi — сессии</h1><div id="agg"></div></header>
-<div id="filters"><input id="search" placeholder="поиск по имени или папке..."></div>
-<table><thead><tr><th>●</th><th>Имя</th><th>папка</th><th>Статус</th><th>Модель</th><th>Сейчас</th><th>контекст</th><th>цена</th><th>pid</th></tr></thead>
-<tbody id="rows"></tbody></table>
-<script src="app.js"></script>
-</body></html>
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="stylesheet" href="styles.css" />
+    <title>Pi — сессии</title>
+  </head>
+  <body>
+    <div class="app">
+      <header class="topbar">
+        <div class="brand">
+          <span class="logo">Pi</span>
+          <span class="brand-sub">монитор сессий</span>
+        </div>
+        <div id="conn" class="conn conn-ok">связь с хабом</div>
+      </header>
+
+      <section id="stats" class="stats" aria-label="Сводка по статусам"></section>
+
+      <section class="toolbar">
+        <input id="search" class="search" type="search" placeholder="Поиск по имени или папке…" autocomplete="off" />
+      </section>
+
+      <section class="card">
+        <table class="grid">
+          <thead>
+            <tr>
+              <th class="c-dot"></th>
+              <th class="c-name">Сессия</th>
+              <th class="c-status">Статус</th>
+              <th class="c-model">Модель</th>
+              <th class="c-now">Сейчас</th>
+              <th class="c-ctx">Контекст</th>
+              <th class="c-cost">Цена</th>
+              <th class="c-pid">PID</th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <div id="empty" class="empty" hidden>
+          <div class="empty-title">Нет активных сессий</div>
+          <div class="empty-sub">Запустите <code>pi</code> в любом терминале — сессия появится здесь.</div>
+        </div>
+      </section>
+    </div>
+    <script src="app.js"></script>
+  </body>
+</html>

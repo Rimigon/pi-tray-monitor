@@ -3,6 +3,7 @@ mod store;
 mod hub;
 mod tray;
 mod toast;
+mod icon;
 
 use std::collections::HashMap;
 use std::sync::Arc;
