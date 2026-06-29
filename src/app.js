@@ -134,3 +134,22 @@ function ws() {
 
 loadState();
 ws();
+
+// Вкладки: Сессии / Статистика
+(() => {
+  const tabSessions = document.getElementById("tab-sessions");
+  const tabStats = document.getElementById("tab-stats");
+  const viewSessions = document.getElementById("view-sessions");
+  const viewStats = document.getElementById("view-stats");
+  if (!tabSessions || !tabStats) return;
+  function showTab(which) {
+    const isStats = which === "stats";
+    tabSessions.classList.toggle("active", !isStats);
+    tabStats.classList.toggle("active", isStats);
+    viewSessions.hidden = isStats;
+    viewStats.hidden = !isStats;
+    if (isStats && typeof window.loadStats === "function") window.loadStats();
+  }
+  tabSessions.addEventListener("click", () => showTab("sessions"));
+  tabStats.addEventListener("click", () => showTab("stats"));
+})();

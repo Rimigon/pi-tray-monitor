@@ -7,19 +7,26 @@ use axum::{
 };
 use serde_json::json;
 use std::sync::Arc;
+use std::time::Instant;
 use tokio::sync::{Mutex, broadcast};
 use crate::store::{Report, SessionStore};
+use crate::stats::Stats;
 
 #[derive(Clone)]
 pub struct HubState {
     pub store: Arc<Mutex<SessionStore>>,
-    pub tx: broadcast::Sender<String>, // JSON snapshot diff
+    pub tx: broadcast::Sender<String>, // полный snapshot
+    pub stats: Arc<Mutex<Option<Stats>>>,
+    pub stats_at: Arc<Mutex<Instant>>,
 }
+
+const STATS_TTL_SECS: u64 = 300;
 
 pub fn build_router(state: HubState) -> Router {
     Router::new()
         .route("/report", post(report))
         .route("/state", get(get_state))
+        .route("/stats", get(get_stats))
         .route("/stream", get(stream))
         .with_state(state)
 }
@@ -41,6 +48,28 @@ async fn report(State(st): State<HubState>, body: Json<serde_json::Value>) -> im
 async fn get_state(State(st): State<HubState>) -> impl IntoResponse {
     let store = st.store.lock().await;
     Json(json!({ "sessions": store.snapshot(), "aggregate": store.aggregate() }))
+}
+
+async fn get_stats(State(st): State<HubState>) -> impl IntoResponse {
+    // Вернуть кеш, если свежий.
+    {
+        let at = st.stats_at.lock().await;
+        if at.elapsed().as_secs() < STATS_TTL_SECS {
+            if let Some(s) = st.stats.lock().await.as_ref() {
+                return Json(json!({ "stats": s, "cached": true }));
+            }
+        }
+    }
+    // Пересчёт в блокирующем пуле (парсинг ~сотен JSONL).
+    let stats = tokio::task::spawn_blocking(crate::stats::scan)
+        .await
+        .unwrap_or_default();
+    {
+        let mut c = st.stats.lock().await;
+        *c = Some(stats.clone());
+    }
+    *st.stats_at.lock().await = Instant::now();
+    Json(json!({ "stats": stats, "cached": false }))
 }
 
 async fn stream(ws: WebSocketUpgrade, State(st): State<HubState>) -> impl IntoResponse {
@@ -73,7 +102,12 @@ mod tests {
     fn state() -> HubState {
         let store = Arc::new(Mutex::new(SessionStore::new()));
         let (tx, _rx) = broadcast::channel::<String>(64);
-        HubState { store, tx }
+        HubState {
+            store,
+            tx,
+            stats: Arc::new(Mutex::new(None)),
+            stats_at: Arc::new(Mutex::new(Instant::now())),
+        }
     }
 
     #[tokio::test]

@@ -5,6 +5,7 @@ mod tray;
 mod toast;
 mod icon;
 mod autostart;
+mod stats;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -26,6 +27,8 @@ fn main() {
             let hub_state = hub::HubState {
                 store: store.clone(),
                 tx: tx.clone(),
+                stats: Arc::new(Mutex::new(None)),
+                stats_at: Arc::new(Mutex::new(std::time::Instant::now())),
             };
             // hub
             tauri::async_runtime::spawn(async move {

@@ -16,46 +16,45 @@
         <div id="conn" class="conn conn-ok">связь с хабом</div>
       </header>
 
-      <section
-        id="stats"
-        class="stats"
-        aria-label="Сводка по статусам"
-      ></section>
+      <nav class="tabs">
+        <button id="tab-sessions" class="tab active" type="button">Сессии</button>
+        <button id="tab-stats" class="tab" type="button">Статистика</button>
+      </nav>
 
-      <section class="toolbar">
-        <input
-          id="search"
-          class="search"
-          type="search"
-          placeholder="Поиск по имени или папке…"
-          autocomplete="off"
-        />
+      <section id="view-sessions" class="view">
+        <section id="stats-chips" class="stats" aria-label="Сводка по статусам"></section>
+        <section class="toolbar">
+          <input id="search" class="search" type="search" placeholder="Поиск по имени или папке…" autocomplete="off" />
+        </section>
+        <section class="card">
+          <table class="grid">
+            <thead>
+              <tr>
+                <th class="c-dot"></th>
+                <th class="c-name">Сессия</th>
+                <th class="c-status">Статус</th>
+                <th class="c-model">Модель</th>
+                <th class="c-now">Сейчас</th>
+                <th class="c-ctx">Контекст</th>
+                <th class="c-cost">Цена</th>
+                <th class="c-pid">PID</th>
+              </tr>
+            </thead>
+            <tbody id="rows"></tbody>
+          </table>
+          <div id="empty" class="empty" hidden>
+            <div class="empty-title">Нет активных сессий</div>
+            <div class="empty-sub">Запустите <code>pi</code> в любом терминале — сессия появится здесь.</div>
+          </div>
+        </section>
       </section>
 
-      <section class="card">
-        <table class="grid">
-          <thead>
-            <tr>
-              <th class="c-dot"></th>
-              <th class="c-name">Сессия</th>
-              <th class="c-status">Статус</th>
-              <th class="c-model">Модель</th>
-              <th class="c-now">Сейчас</th>
-              <th class="c-ctx">Контекст</th>
-              <th class="c-cost">Цена</th>
-              <th class="c-pid">PID</th>
-            </tr>
-          </thead>
-          <tbody id="rows"></tbody>
-        </table>
-        <div id="empty" class="empty" hidden>
-          <div class="empty-title">Нет активных сессий</div>
-          <div class="empty-sub">
-            Запустите <code>pi</code> в любом терминале — сессия появится здесь.
-          </div>
-        </div>
+      <section id="view-stats" class="view" hidden>
+        <div id="stats-loading" class="empty">Собираю статистику по сессиям…</div>
+        <div id="stats-body" hidden></div>
       </section>
     </div>
     <script src="app.js"></script>
+    <script src="stats.js"></script>
   </body>
 </html>
