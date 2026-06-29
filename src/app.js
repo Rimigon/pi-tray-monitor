@@ -8,72 +8,72 @@ let sessions = [];
 
 // Статусы приходят как wire-формат; для отображения используем русские метки.
 const STATUS_RU = {
-  working: "работает",
-  idle: "ожидание",
-  "needs-you": "нужен ответ",
-  error: "ошибка",
-  done: "готово",
+	working: "работает",
+	idle: "ожидание",
+	"needs-you": "нужен ответ",
+	error: "ошибка",
+	done: "готово",
 };
 
 function esc(s) {
-  return String(s).replace(
-    /[&<>]/g,
-    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c],
-  );
+	return String(s).replace(
+		/[&<>]/g,
+		(c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c],
+	);
 }
 function short(p) {
-  return p.length > 32 ? "…" + p.slice(-31) : p;
+	return p.length > 32 ? "…" + p.slice(-31) : p;
 }
 function ctxColor(pct) {
-  if (pct >= 90) return "var(--error)";
-  if (pct >= 70) return "var(--needs)";
-  return "var(--idle)";
+	if (pct >= 90) return "var(--error)";
+	if (pct >= 70) return "var(--needs)";
+	return "var(--idle)";
 }
 
 function renderStats(agg) {
-  const chips = [
-    { c: "var(--working)", num: agg.working, lbl: "работают" },
-    { c: "var(--needs)", num: agg.needs_you, lbl: "нужен ответ" },
-    { c: "var(--error)", num: agg.error, lbl: "ошибки" },
-    { c: "var(--idle)", num: agg.idle, lbl: "ожидают" },
-  ];
-  stats.innerHTML =
-    chips
-      .map(
-        (x) =>
-          `<span class="chip"><span class="dot" style="--c:${x.c}"></span><span class="num">${x.num}</span><span class="lbl">${esc(x.lbl)}</span></span>`,
-      )
-      .join("") +
-    `<span class="chip total"><span class="num">${agg.total}</span><span class="lbl">сессий</span></span>`;
+	const chips = [
+		{ c: "var(--working)", num: agg.working, lbl: "работают" },
+		{ c: "var(--needs)", num: agg.needs_you, lbl: "нужен ответ" },
+		{ c: "var(--error)", num: agg.error, lbl: "ошибки" },
+		{ c: "var(--idle)", num: agg.idle, lbl: "ожидают" },
+	];
+	stats.innerHTML =
+		chips
+			.map(
+				(x) =>
+					`<span class="chip"><span class="dot" style="--c:${x.c}"></span><span class="num">${x.num}</span><span class="lbl">${esc(x.lbl)}</span></span>`,
+			)
+			.join("") +
+		`<span class="chip total"><span class="num">${agg.total}</span><span class="lbl">сессий</span></span>`;
 }
 
 function renderRows() {
-  const q = search.value.toLowerCase();
-  const order = { "needs-you": 0, error: 1, working: 2, idle: 3, done: 4 };
-  const list = sessions
-    .filter(
-      (s) =>
-        !q ||
-        (s.session_name || s.session_file).toLowerCase().includes(q) ||
-        s.cwd.toLowerCase().includes(q),
-    )
-    .sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9));
+	const q = search.value.toLowerCase();
+	const order = { "needs-you": 0, error: 1, working: 2, idle: 3, done: 4 };
+	const list = sessions
+		.filter(
+			(s) =>
+				!q ||
+				(s.session_name || s.session_file).toLowerCase().includes(q) ||
+				s.cwd.toLowerCase().includes(q),
+		)
+		.sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9));
 
-  const hasRows = list.length > 0;
-  empty.hidden = hasRows;
+	const hasRows = list.length > 0;
+	empty.hidden = hasRows;
 
-  rows.innerHTML = list
-    .map((s) => {
-      const name = s.session_name || s.session_file.split(/[\\/]/).pop();
-      const model = s.model ? s.model.split("/").pop() : "—";
-      const st = esc(s.status);
-      const stRu = esc(STATUS_RU[s.status] || s.status);
-      const ctx = s.context_pct == null ? null : s.context_pct;
-      const ctxHtml =
-        ctx == null
-          ? '<span class="ctx-pct">—</span>'
-          : `<div class="ctx"><div class="ctx-bar"><div class="ctx-fill" style="width:${Math.min(ctx, 100).toFixed(0)}%;background:${ctxColor(ctx)}"></div></div><span class="ctx-pct">${ctx.toFixed(0)}%</span></div>`;
-      return `<tr>
+	rows.innerHTML = list
+		.map((s) => {
+			const name = s.session_name || s.session_file.split(/[\\/]/).pop();
+			const model = s.model ? s.model.split("/").pop() : "—";
+			const st = esc(s.status);
+			const stRu = esc(STATUS_RU[s.status] || s.status);
+			const ctx = s.context_pct == null ? null : s.context_pct;
+			const ctxHtml =
+				ctx == null
+					? '<span class="ctx-pct">—</span>'
+					: `<div class="ctx"><div class="ctx-bar"><div class="ctx-fill" style="width:${Math.min(ctx, 100).toFixed(0)}%;background:${ctxColor(ctx)}"></div></div><span class="ctx-pct">${ctx.toFixed(0)}%</span></div>`;
+			return `<tr>
         <td class="c-dot"><span class="pdot ${st}"></span></td>
         <td class="c-name"><div class="name">${esc(name)}</div><div class="meta">${esc(s.session_file)}</div><div class="cwd">${esc(short(s.cwd))}</div></td>
         <td class="c-status"><span class="pill ${st}"><span class="pdot ${st}"></span>${stRu}</span></td>
@@ -83,53 +83,53 @@ function renderRows() {
         <td class="c-cost">${s.cost == null ? "—" : "$" + s.cost.toFixed(3)}</td>
         <td class="c-pid">${s.pid}</td>
       </tr>`;
-    })
-    .join("");
+		})
+		.join("");
 }
 
 function render(agg) {
-  if (agg) renderStats(agg);
-  renderRows();
+	if (agg) renderStats(agg);
+	renderRows();
 }
 
 async function loadState() {
-  try {
-    const r = await fetch("http://127.0.0.1:48217/state");
-    if (!r.ok) throw new Error("bad status");
-    const data = await r.json();
-    sessions = data.sessions || [];
-    render(data.aggregate);
-    setConn(true);
-  } catch {
-    setConn(false);
-  }
+	try {
+		const r = await fetch("http://127.0.0.1:48217/state");
+		if (!r.ok) throw new Error("bad status");
+		const data = await r.json();
+		sessions = data.sessions || [];
+		render(data.aggregate);
+		setConn(true);
+	} catch {
+		setConn(false);
+	}
 }
 
 function setConn(ok) {
-  conn.className = "conn " + (ok ? "conn-ok" : "conn-bad");
-  conn.textContent = ok ? "связь с хабом" : "нет связи, переподключение…";
+	conn.className = "conn " + (ok ? "conn-ok" : "conn-bad");
+	conn.textContent = ok ? "связь с хабом" : "нет связи, переподключение…";
 }
 
 search.addEventListener("input", () => renderRows());
 
 function ws() {
-  const sock = new WebSocket("ws://127.0.0.1:48217/stream");
-  sock.onopen = () => setConn(true);
-  sock.onmessage = (e) => {
-    try {
-      sessions = JSON.parse(e.data);
-      renderRows();
-    } catch {}
-  };
-  sock.onclose = () => {
-    setConn(false);
-    setTimeout(ws, 2000);
-  };
-  sock.onerror = () => {
-    try {
-      sock.close();
-    } catch {}
-  };
+	const sock = new WebSocket("ws://127.0.0.1:48217/stream");
+	sock.onopen = () => setConn(true);
+	sock.onmessage = (e) => {
+		try {
+			sessions = JSON.parse(e.data);
+			renderRows();
+		} catch {}
+	};
+	sock.onclose = () => {
+		setConn(false);
+		setTimeout(ws, 2000);
+	};
+	sock.onerror = () => {
+		try {
+			sock.close();
+		} catch {}
+	};
 }
 
 loadState();

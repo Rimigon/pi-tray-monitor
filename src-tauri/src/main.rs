@@ -71,7 +71,9 @@ fn main() {
                             }
                             prev.insert(s.session_file.clone(), s.status.clone());
                         }
-                        tray::apply_aggregate(&apph, &agg);
+                        let statuses: Vec<String> =
+                            snap.iter().map(|s| s.status.clone()).collect();
+                        tray::apply_aggregate(&apph, &agg, &statuses);
                     }
                 });
             }

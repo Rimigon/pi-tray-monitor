@@ -27,7 +27,7 @@ pub fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     menu.append(&open)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
     menu.append(&quit)?;
-    let png = crate::icon::render_icon("calm", 0);
+    let png = crate::icon::render_icon(&[]);
     let icon = tauri::image::Image::from_bytes(&png)
         .map_err(|e| tauri::Error::AssetNotFound(format!("tray icon: {e}")))?;
     TrayIconBuilder::with_id("main")
@@ -64,9 +64,9 @@ pub fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-pub fn apply_aggregate(app: &AppHandle, agg: &Aggregate) {
+pub fn apply_aggregate(app: &AppHandle, agg: &Aggregate, statuses: &[String]) {
     if let Some(tray) = app.tray_by_id("main") {
-        let png = crate::icon::render_icon(&agg.priority, agg.total);
+        let png = crate::icon::render_icon(statuses);
         if let Ok(img) = tauri::image::Image::from_bytes(&png) {
             let _ = tray.set_icon(Some(img));
         }

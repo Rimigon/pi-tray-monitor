@@ -1,5 +1,9 @@
-// Генератор трей-иконки «на лету»: кружок цвета приоритета + число активных
-// сессий поверх. Зависит только от крейта `image` (png). Никаких файлов на диске.
+// Генератор трей-иконки «на лету». Зависит только от крейта `image` (png).
+//
+// Иконка = сегментированное цветное кольцо (по дуге на каждую сессию, цвет =
+// статус этой сессии) + тёмный центральный диск с числом сессий. Так в трее
+// видно не только «сколько», но и «кто чем занят»: напр. 2 сессии — одна
+// работает (синяя дуга), одна ждёт (зелёная дуга), центр «2».
 
 use image::{DynamicImage, ImageBuffer, Rgba, ImageFormat};
 use std::io::Cursor;
@@ -8,19 +12,24 @@ const W: u32 = 64;
 const H: u32 = 64;
 const CX: i32 = 32;
 const CY: i32 = 32;
-const R: i32 = 30;
+const RO: i32 = 30; // внешний радиус кольца
+const RI: i32 = 20; // внутренний радиус кольца (радиус центрального диска)
 
 // Палитра статусов (RGBA).
-fn status_color(priority: &str) -> [u8; 4] {
-    match priority {
+fn status_color(status: &str) -> [u8; 4] {
+    match status {
         "error" => [197, 48, 48, 255],     // #c53030
-        "needs-you" => [205, 97, 51, 255],  // #cd6133
+        "needs-you" => [205, 97, 51, 255], // #cd6133
         "working" => [43, 108, 176, 255],  // #2b6cb0
         "idle" => [47, 133, 90, 255],      // #2f855a
-        "calm" => [130, 138, 150, 255],    // серый
-        _ => [130, 138, 150, 255],
+        "done" => [47, 133, 90, 255],      // готово = зелёный
+        _ => [130, 138, 150, 255],         // серый (calm/прочее)
     }
 }
+
+const CALM: [u8; 4] = [130, 138, 150, 255];
+const CENTER: [u8; 4] = [31, 36, 48, 255]; // тёмный центральный диск
+const WHITE: [u8; 4] = [255, 255, 255, 255];
 
 // 3×5 шрифт для цифр (каждая строка — 3 бита).
 const DIGITS: [[u8; 5]; 10] = [
@@ -36,21 +45,23 @@ const DIGITS: [[u8; 5]; 10] = [
     [0b111, 0b101, 0b111, 0b001, 0b111], // 9
 ];
 
-const CELL: u32 = 8; // размер «пикселя» цифры
-const DW: u32 = 3 * CELL; // ширина одной цифры = 24
-const DH: u32 = 5 * CELL; // высота = 40
-const GAP: u32 = 4; // промежуток между цифрами
-
-fn draw_digit(img: &mut ImageBuffer<Rgba<u8>, Vec<u8>>, digit: u8, ox: i32, oy: i32, color: [u8; 4]) {
+fn draw_digit(
+    img: &mut ImageBuffer<Rgba<u8>, Vec<u8>>,
+    digit: u8,
+    ox: i32,
+    oy: i32,
+    cell: i32,
+    color: [u8; 4],
+) {
     let pat = &DIGITS[(digit as usize).min(9)];
     for row in 0..5 {
         let bits = pat[row];
         for col in 0..3 {
             if (bits >> (2 - col)) & 1 == 1 {
-                let x0 = ox + col * CELL as i32;
-                let y0 = oy + row as i32 * CELL as i32;
-                for dy in 0..CELL as i32 {
-                    for dx in 0..CELL as i32 {
+                let x0 = ox + col * cell;
+                let y0 = oy + row as i32 * cell;
+                for dy in 0..cell {
+                    for dx in 0..cell {
                         let x = x0 + dx;
                         let y = y0 + dy;
                         if x >= 0 && x < W as i32 && y >= 0 && y < H as i32 {
@@ -63,51 +74,107 @@ fn draw_digit(img: &mut ImageBuffer<Rgba<u8>, Vec<u8>>, digit: u8, ox: i32, oy: 
     }
 }
 
-/// Рендерит иконку: кружок цвета приоритета + число сессий (до 2 цифр).
-/// При count == 0 — серый кружок без числа.
-pub fn render_icon(priority: &str, count: usize) -> Vec<u8> {
-    let bg = status_color(priority);
+fn put(img: &mut ImageBuffer<Rgba<u8>, Vec<u8>>, x: i32, y: i32, c: [u8; 4]) {
+    if x >= 0 && x < W as i32 && y >= 0 && y < H as i32 {
+        img.put_pixel(x as u32, y as u32, Rgba(c));
+    }
+}
+
+/// Рендерит иконку по списку статусов сессий.
+/// 0 сессий — серый кружок без числа. Иначе — сегментированное кольцо + центр «N».
+pub fn render_icon(statuses: &[String]) -> Vec<u8> {
     let mut img = ImageBuffer::new(W, H);
+    let n = statuses.len();
 
-    // Кружок фона.
-    for y in 0..H {
-        for x in 0..W {
-            let dx = x as i32 - CX;
-            let dy = y as i32 - CY;
-            if dx * dx + dy * dy <= R * R {
-                img.put_pixel(x, y, Rgba(bg));
+    if n == 0 {
+        // Спокойно: сплошной серый кружок + лёгкая обводка.
+        for y in 0..H {
+            for x in 0..W {
+                let dx = x as i32 - CX;
+                let dy = y as i32 - CY;
+                let d2 = dx * dx + dy * dy;
+                if d2 <= RO * RO {
+                    put(&mut img, x as i32, y as i32, CALM);
+                } else if d2 <= (RO + 1) * (RO + 1) {
+                    put(&mut img, x as i32, y as i32, [255, 255, 255, 70]);
+                }
             }
         }
-    }
-
-    // Тонкая светлая обводка для читаемости на светлой панели задач.
-    for y in 0..H {
-        for x in 0..W {
-            let dx = x as i32 - CX;
-            let dy = y as i32 - CY;
-            let d2 = dx * dx + dy * dy;
-            if d2 > R * R && d2 <= (R + 1) * (R + 1) {
-                img.put_pixel(x, y, Rgba([255, 255, 255, 70]));
+    } else {
+        // Кольцо: для каждого пикселя в [RI, RO] определяем дугу по углу.
+        let seg = 2.0 * std::f32::consts::PI / (n as f32);
+        for y in 0..H {
+            for x in 0..W {
+                let dx = x as i32 - CX;
+                let dy = y as i32 - CY;
+                let d2 = (dx * dx + dy * dy) as f32;
+                let ro2 = (RO * RO) as f32;
+                let ri2 = (RI * RI) as f32;
+                if d2 <= ro2 && d2 >= ri2 {
+                    let mut a = (dy as f32).atan2(dx as f32); // [-π, π]
+                    if a < 0.0 {
+                        a += 2.0 * std::f32::consts::PI;
+                    }
+                    let idx = ((a / seg) as usize).min(n - 1);
+                    let c = status_color(&statuses[idx]);
+                    put(&mut img, x as i32, y as i32, c);
+                } else if d2 > ro2 && d2 <= (RO as f32 + 1.0) * (RO as f32 + 1.0) {
+                    // светлая обводка
+                    put(&mut img, x as i32, y as i32, [255, 255, 255, 70]);
+                } else if d2 <= ri2 {
+                    // тёмный центральный диск
+                    put(&mut img, x as i32, y as i32, CENTER);
+                }
             }
         }
-    }
 
-    // Число.
-    let white = [255u8, 255, 255, 255];
-    if count > 0 {
-        let s = if count > 99 { "99".to_string() } else { count.to_string() };
-        let digits: Vec<u8> = s.bytes().map(|b| b - b'0').collect();
-        let total_w = digits.len() as u32 * DW + (digits.len() as u32 - 1) * GAP;
-        let mut ox = ((W as i32) - (total_w as i32)) / 2;
-        let oy = ((H as i32) - (DH as i32)) / 2;
-        for d in digits {
-            draw_digit(&mut img, d, ox, oy, white);
-            ox += DW as i32 + GAP as i32;
+        // Число в центре (до 2 цифр).
+        let count = if n > 99 { 99 } else { n };
+        let s = count.to_string();
+        let cell = 5; // цифра 15×25, две цифры ~34 — помещаются в диск диаметром 40
+        let dw = 3 * cell;
+        let dh = 5 * cell;
+        let gap = 2;
+        let total_w = s.len() as i32 * dw + (s.len() as i32 - 1) * gap;
+        let mut ox = (W as i32 - total_w) / 2;
+        let oy = (H as i32 - dh) / 2;
+        for b in s.bytes() {
+            draw_digit(&mut img, b - b'0', ox, oy, cell, WHITE);
+            ox += dw + gap;
         }
     }
 
-    // Кодирование в PNG.
     let mut buf = Cursor::new(Vec::new());
     let _ = DynamicImage::from(img).write_to(&mut buf, ImageFormat::Png);
     buf.into_inner()
+}
+#[cfg(test)]
+mod tests {
+    use super::render_icon;
+
+    fn is_png(b: &[u8]) -> bool {
+        b.len() > 8 && &b[0..8] == b"\x89PNG\r\n\x1a\n"
+    }
+
+    #[test]
+    fn renders_for_zero_one_two_five_many() {
+        assert!(is_png(&render_icon(&[])));
+        assert!(is_png(&render_icon(&["working".into()])));
+        assert!(is_png(&render_icon(&["working".into(), "idle".into()])));
+        assert!(is_png(&render_icon(&[
+            "working".into(), "idle".into(), "needs-you".into(), "error".into(), "done".into()
+        ])));
+        // много — не падает, ограничивается «99»
+        let many: Vec<String> = (0..120).map(|_| "working".into()).collect();
+        assert!(is_png(&render_icon(&many)));
+    }
+
+    #[test]
+    fn nonempty_output_differs_for_mix() {
+        let one = render_icon(&["working".into()]);
+        let two = render_icon(&["working".into(), "idle".into()]);
+        assert!(one.len() > 100 && two.len() > 100);
+        // две разные композиции должны отличаться байтами
+        assert_ne!(one, two);
+    }
 }
