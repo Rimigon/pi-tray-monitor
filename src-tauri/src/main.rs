@@ -7,17 +7,85 @@ mod icon;
 mod autostart;
 mod stats;
 mod open_session;
+mod settings;
 
 use std::collections::HashMap;
 use std::sync::Arc;
 use store::SessionStore;
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 use tokio::sync::{Mutex, broadcast};
 
 #[derive(Clone)]
 struct AppState {
     store: Arc<Mutex<SessionStore>>,
     tx: broadcast::Sender<String>,
+    settings: settings::SettingsState,
+}
+
+/// Уведомить о переходе сессии, если окно не в фокусе и настройки разрешают.
+fn maybe_notify(s: &store::SessionView, before: &str, st: &settings::Settings) {
+    use open_session::{is_session_foreground, beep, NotifyKind};
+
+    // Определяем тип события по переходу статуса.
+    let kind = if before != "error" && s.status == "error" {
+        NotifyKind::Error
+    } else if before != "needs-you" && s.status == "needs-you" {
+        NotifyKind::NeedsYou
+    } else if before == "working" && matches!(s.status.as_str(), "idle" | "done") {
+        NotifyKind::Done
+    } else {
+        return;
+    };
+
+    // Пользователь уже смотрит на окно сессии — не беспокоим.
+    if is_session_foreground(s.pid) {
+        return;
+    }
+
+    let name = s.session_name.clone().unwrap_or_else(|| {
+        s.session_file
+            .split([std::path::MAIN_SEPARATOR, '/', '\\'])
+            .next_back()
+            .unwrap_or("")
+            .to_string()
+    });
+
+    if st.notifications {
+        let msg = match kind {
+            NotifyKind::Done => format!("{name} готов к вводу"),
+            NotifyKind::Error => format!("{name}: ошибка"),
+            NotifyKind::NeedsYou => format!("{name}: нужен ответ"),
+        };
+        toast::toast("Pi", &msg);
+    }
+    if st.sound {
+        beep(kind);
+    }
+}
+
+#[tauri::command]
+async fn get_settings(state: tauri::State<'_, AppState>) -> Result<settings::Settings, String> {
+    Ok(state.settings.0.lock().await.clone())
+}
+
+#[tauri::command]
+async fn set_settings(
+    notifications: bool,
+    sound: bool,
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<settings::Settings, String> {
+    let new = settings::Settings { notifications, sound };
+    {
+        let mut guard = state.settings.0.lock().await;
+        *guard = new.clone();
+    }
+    settings::save(&new);
+    // Синхронизируем чекбоксы в меню трея.
+    tray::sync_menu_checks(&app, notifications, sound);
+    // Сообщаем окну, что настройки изменились (например, переключили из трея).
+    let _ = app.emit("settings-changed", &new);
+    Ok(new)
 }
 
 fn main() {
@@ -39,11 +107,13 @@ fn main() {
                     crate::toast::toast("Pi в трее", "Порт 48217 занят — мониторинг отключён");
                 }
             });
+            let settings_state = settings::SettingsState::new(settings::load());
             // reaper + tray refresh + transition toast (working->idle)
             {
                 let apph = app.handle().clone();
                 let store = store.clone();
                 let txr = tx.clone();
+                let settings_state = settings_state.clone();
                 tauri::async_runtime::spawn(async move {
                     let mut prev: HashMap<String, String> = HashMap::new();
                     loop {
@@ -56,25 +126,10 @@ fn main() {
                             let _ = txr.send(snap);
                             (s.aggregate(), v)
                         };
-                        // toast при переходе working -> idle
+                        let st = settings_state.0.lock().await.clone();
                         for s in &snap {
                             let before = prev.get(&s.session_file).cloned().unwrap_or_default();
-                            if before == "working" && matches!(s.status.as_str(), "idle" | "done") {
-                                let name = s
-                                    .session_name
-                                    .clone()
-                                    .unwrap_or_else(|| {
-                                        s.session_file
-                                            .split([std::path::MAIN_SEPARATOR, '/', '\\'])
-                                            .next_back()
-                                            .unwrap_or("")
-                                            .to_string()
-                                    });
-                                toast::toast("Pi", &format!("{} готов к вводу", name));
-                            }
-                            if s.status == "error" && before != "error" {
-                                toast::toast("Pi", "Ошибка в сессии");
-                            }
+                            maybe_notify(s, &before, &st);
                             prev.insert(s.session_file.clone(), s.status.clone());
                         }
                         let statuses: Vec<String> =
@@ -83,8 +138,8 @@ fn main() {
                     }
                 });
             }
-            tray::build_tray(app.handle())?;
-            app.manage(AppState { store, tx });
+            tray::build_tray(app.handle(), settings_state.clone())?;
+            app.manage(AppState { store, tx, settings: settings_state });
             Ok(())
         })
         .on_window_event(|win, e| {
@@ -96,7 +151,11 @@ fn main() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![open_session::open_session])
+        .invoke_handler(tauri::generate_handler![
+            open_session::open_session,
+            get_settings,
+            set_settings
+        ])
         .run(tauri::generate_context!())
         .expect("error while running pi-tray-monitor");
 }

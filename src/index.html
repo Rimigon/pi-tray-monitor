@@ -21,6 +21,7 @@
           Сессии
         </button>
         <button id="tab-stats" class="tab" type="button">Статистика</button>
+        <button id="tab-settings" class="tab" type="button">Настройки</button>
       </nav>
 
       <section id="view-sessions" class="view">
@@ -69,6 +70,24 @@
           Собираю статистику по сессиям…
         </div>
         <div id="stats-body" hidden></div>
+      </section>
+
+      <section id="view-settings" class="view" hidden>
+        <section class="card pad">
+          <h2 class="card-h">Уведомления и звук</h2>
+          <label class="opt">
+            <input id="set-notifications" type="checkbox" />
+            <span>Уведомления при завершении, ошибках и вопросах</span>
+          </label>
+          <label class="opt">
+            <input id="set-sound" type="checkbox" />
+            <span>Системный звук при тех же событиях</span>
+          </label>
+          <p class="opt-sub">
+            Срабатывает только когда окно сессии не в фокусе.
+            Настройки также доступны в меню трея.
+          </p>
+        </section>
       </section>
     </div>
     <script src="app.js"></script>

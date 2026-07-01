@@ -162,21 +162,76 @@ function ws() {
 loadState();
 ws();
 
-// Вкладки: Сессии / Статистика
+// Вкладки: Сессии / Статистика / Настройки
 (() => {
 	const tabSessions = document.getElementById("tab-sessions");
 	const tabStats = document.getElementById("tab-stats");
+	const tabSettings = document.getElementById("tab-settings");
 	const viewSessions = document.getElementById("view-sessions");
 	const viewStats = document.getElementById("view-stats");
-	if (!tabSessions || !tabStats) return;
+	const viewSettings = document.getElementById("view-settings");
+	if (!tabSessions || !tabStats || !tabSettings) return;
 	function showTab(which) {
-		const isStats = which === "stats";
-		tabSessions.classList.toggle("active", !isStats);
-		tabStats.classList.toggle("active", isStats);
-		viewSessions.hidden = isStats;
-		viewStats.hidden = !isStats;
-		if (isStats && typeof window.loadStats === "function") window.loadStats();
+		const whichMap = { sessions: "sessions", stats: "stats", settings: "settings" };
+		const active = whichMap[which] || "sessions";
+		tabSessions.classList.toggle("active", active === "sessions");
+		tabStats.classList.toggle("active", active === "stats");
+		tabSettings.classList.toggle("active", active === "settings");
+		viewSessions.hidden = active !== "sessions";
+		viewStats.hidden = active !== "stats";
+		viewSettings.hidden = active !== "settings";
+		if (active === "stats" && typeof window.loadStats === "function") window.loadStats();
+		if (active === "settings") loadSettings();
 	}
 	tabSessions.addEventListener("click", () => showTab("sessions"));
 	tabStats.addEventListener("click", () => showTab("stats"));
+	tabSettings.addEventListener("click", () => showTab("settings"));
 })();
+
+// Настройки уведомлений/звука — синхронно с меню трея через событие settings-changed.
+const tauriInvokeSettings = window.__TAURI__?.core?.invoke || window.__TAURI__?.invoke;
+const setNotifications = document.getElementById("set-notifications");
+const setSound = document.getElementById("set-sound");
+let applyingSettings = false;
+
+async function loadSettings() {
+	if (!tauriInvokeSettings) return;
+	try {
+		const s = await tauriInvokeSettings("get_settings");
+		applyingSettings = true;
+		setNotifications.checked = !!s.notifications;
+		setSound.checked = !!s.sound;
+		applyingSettings = false;
+	} catch (e) {
+		console.error("get_settings failed", e);
+	}
+}
+
+async function pushSettings(notifications, sound) {
+	if (!tauriInvokeSettings) return;
+	try {
+		await tauriInvokeSettings("set_settings", { notifications, sound });
+	} catch (e) {
+		console.error("set_settings failed", e);
+	}
+}
+
+setNotifications?.addEventListener("change", () => {
+	if (applyingSettings) return;
+	pushSettings(setNotifications.checked, setSound.checked);
+});
+setSound?.addEventListener("change", () => {
+	if (applyingSettings) return;
+	pushSettings(setNotifications.checked, setSound.checked);
+});
+
+// Синхронизация при переключении из меню трея.
+if (window.__TAURI__?.event?.listen) {
+	window.__TAURI__.event.listen("settings-changed", (e) => {
+		const s = e.payload || {};
+		applyingSettings = true;
+		if (setNotifications) setNotifications.checked = !!s.notifications;
+		if (setSound) setSound.checked = !!s.sound;
+		applyingSettings = false;
+	});
+}

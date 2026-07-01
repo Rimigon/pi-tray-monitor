@@ -1,8 +1,9 @@
+use crate::settings::SettingsState;
 use crate::store::Aggregate;
 use tauri::{
     menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
     tray::TrayIconBuilder,
-    AppHandle, Manager,
+    AppHandle, Emitter, Manager,
 };
 
 // Иконки рисуются на лету в icon.rs (кружок цвета приоритета + число сессий),
@@ -20,7 +21,15 @@ fn priority_ru(priority: &str) -> &'static str {
     }
 }
 
-pub fn build_tray(app: &AppHandle) -> tauri::Result<()> {
+/// Ссылки на чекбоксы настроек в меню трея — чтобы синхронизировать их
+/// при изменении из окна приложения.
+#[derive(Clone)]
+pub struct TrayChecks {
+    pub notify: CheckMenuItem<tauri::Wry>,
+    pub sound: CheckMenuItem<tauri::Wry>,
+}
+
+pub fn build_tray(app: &AppHandle, settings: SettingsState) -> tauri::Result<()> {
     let menu = Menu::new(app)?;
     let open = MenuItem::with_id(app, "open", "Открыть список", true, None::<&str>)?;
     let autostart = CheckMenuItem::with_id(
@@ -31,15 +40,43 @@ pub fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         crate::autostart::is_enabled(),
         None::<&str>,
     )?;
+
+    let initial = {
+        let guard = settings.0.blocking_lock();
+        guard.clone()
+    };
+    let notify_item = CheckMenuItem::with_id(
+        app,
+        "notify",
+        "Уведомления",
+        true,
+        initial.notifications,
+        None::<&str>,
+    )?;
+    let sound_item = CheckMenuItem::with_id(
+        app,
+        "sound",
+        "Звук",
+        true,
+        initial.sound,
+        None::<&str>,
+    )?;
+
     let quit = MenuItem::with_id(app, "quit", "Выход", true, None::<&str>)?;
     menu.append(&open)?;
     menu.append(&autostart.clone())?;
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
+    menu.append(&notify_item.clone())?;
+    menu.append(&sound_item.clone())?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
     menu.append(&quit)?;
     let png = crate::icon::render_icon(&[]);
     let icon = tauri::image::Image::from_bytes(&png)
         .map_err(|e| tauri::Error::AssetNotFound(format!("tray icon: {e}")))?;
     let autostart_item = autostart.clone();
+    let notify_ref = notify_item.clone();
+    let sound_ref = sound_item.clone();
+    let settings_state = settings.clone();
     TrayIconBuilder::with_id("main")
         .icon(icon)
         .menu(&menu)
@@ -52,12 +89,21 @@ pub fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                 }
             }
             "autostart" => {
-                // Переключить автозапуск и синхронизировать галку.
                 let want = !crate::autostart::is_enabled();
                 if let Err(err) = crate::autostart::set_enabled(want) {
                     eprintln!("autostart: {err}");
                 }
                 let _ = autostart_item.set_checked(crate::autostart::is_enabled());
+            }
+            "notify" => {
+                let want = !notify_ref.is_checked().unwrap_or(false);
+                let _ = notify_ref.set_checked(want);
+                apply_toggle(app, settings_state.clone(), Some(want), None);
+            }
+            "sound" => {
+                let want = !sound_ref.is_checked().unwrap_or(false);
+                let _ = sound_ref.set_checked(want);
+                apply_toggle(app, settings_state.clone(), None, Some(want));
             }
             "quit" => {
                 app.exit(0);
@@ -79,7 +125,38 @@ pub fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             }
         })
         .build(app)?;
+
+    app.manage(TrayChecks {
+        notify: notify_item,
+        sound: sound_item,
+    });
     Ok(())
+}
+
+/// Применить переключение из меню трея: обновить общее состояние, сохранить
+/// и сообщить окну. `notify`/`sound` = None → оставить как есть.
+fn apply_toggle(app: &AppHandle, state: SettingsState, notify: Option<bool>, sound: Option<bool>) {
+    let new = {
+        let mut guard = state.0.blocking_lock();
+        if let Some(n) = notify {
+            guard.notifications = n;
+        }
+        if let Some(s) = sound {
+            guard.sound = s;
+        }
+        crate::settings::save(&guard);
+        guard.clone()
+    };
+    let _ = app.emit("settings-changed", &new);
+}
+
+/// Синхронизировать галки в меню трея под актуальные значения настроек
+/// (вызывается при изменении из окна приложения).
+pub fn sync_menu_checks(app: &AppHandle, notifications: bool, sound: bool) {
+    if let Some(checks) = app.try_state::<TrayChecks>() {
+        let _ = checks.notify.set_checked(notifications);
+        let _ = checks.sound.set_checked(sound);
+    }
 }
 
 pub fn apply_aggregate(app: &AppHandle, agg: &Aggregate, statuses: &[String]) {

@@ -78,36 +78,112 @@ fn force_foreground(hwnd: HWND) {
 }
 
 #[cfg(target_os = "windows")]
-fn focus_window_by_pids(pids: &[u32]) -> bool {
+fn find_window_for_pid(pid: u32) -> Option<HWND> {
     use windows::Win32::UI::WindowsAndMessaging::*;
-    
+    let pids = collect_parent_pids(pid);
+
     struct Ctx {
         pids: Vec<u32>,
         hwnd: Option<HWND>,
     }
     let mut ctx = Ctx {
-        pids: pids.to_vec(),
+        pids: pids.clone(),
         hwnd: None,
     };
 
-        unsafe extern "system" fn enum_proc(hwnd: HWND, lparam: LPARAM) -> windows_core::BOOL {
-            unsafe {
-                let ctx = &mut *(lparam.0 as *mut Ctx);
-                if !IsWindowVisible(hwnd).as_bool() {
-                    return windows_core::BOOL(1);
-                }
-                let mut pid = 0u32;
-                let _ = GetWindowThreadProcessId(hwnd, Some(&mut pid));
-                if ctx.pids.contains(&pid) {
-                    ctx.hwnd = Some(hwnd);
-                    return windows_core::BOOL(0);
-                }
-                windows_core::BOOL(1)
+    unsafe extern "system" fn enum_proc(hwnd: HWND, lparam: LPARAM) -> windows_core::BOOL {
+        unsafe {
+            let ctx = &mut *(lparam.0 as *mut Ctx);
+            if !IsWindowVisible(hwnd).as_bool() {
+                return windows_core::BOOL(1);
             }
+            let mut pid = 0u32;
+            let _ = GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            if ctx.pids.contains(&pid) {
+                ctx.hwnd = Some(hwnd);
+                return windows_core::BOOL(0);
+            }
+            windows_core::BOOL(1)
         }
+    }
 
     let _ = unsafe { EnumWindows(Some(enum_proc), LPARAM(&mut ctx as *mut _ as isize)) };
-    if let Some(hwnd) = ctx.hwnd {
+    ctx.hwnd
+}
+
+/// true, если окно сессии (найденное по PID) сейчас в фокусе —
+/// значит пользователь уже смотрит на него, уведомлять не нужно.
+#[cfg(target_os = "windows")]
+pub fn is_session_foreground(pid: u32) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::*;
+    let Some(hwnd) = find_window_for_pid(pid) else {
+        return false;
+    };
+    unsafe { GetForegroundWindow() == hwnd }
+}
+
+/// Вид уведомления/звука под событие сессии.
+pub enum NotifyKind {
+    Done,
+    Error,
+    NeedsYou,
+}
+
+/// Системный звук Windows под тип события.
+pub fn beep(kind: NotifyKind) {
+    #[cfg(target_os = "windows")]
+    {
+        use windows::Win32::UI::WindowsAndMessaging::*;
+        use windows::Win32::System::Diagnostics::Debug::MessageBeep;
+        let mb = match kind {
+            NotifyKind::Done => MB_ICONASTERISK,
+            NotifyKind::Error => MB_ICONERROR,
+            NotifyKind::NeedsYou => MB_ICONEXCLAMATION,
+        };
+        unsafe {
+            let _ = MessageBeep(mb);
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = kind;
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn focus_window_by_pids(pids: &[u32]) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::*;
+    // Ищем первое видимое top-level окно, чей PID совпадает с одним из
+    // PID-ов цепочки (сессия + её родительские процессы).
+    let mut found: Option<HWND> = None;
+
+    struct Ctx<'a> {
+        pids: &'a [u32],
+        hwnd: &'a mut Option<HWND>,
+    }
+
+    unsafe extern "system" fn enum_proc(hwnd: HWND, lparam: LPARAM) -> windows_core::BOOL {
+        unsafe {
+            let ctx = &mut *(lparam.0 as *mut Ctx);
+            if !IsWindowVisible(hwnd).as_bool() {
+                return windows_core::BOOL(1);
+            }
+            let mut pid = 0u32;
+            let _ = GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            if ctx.pids.contains(&pid) {
+                *ctx.hwnd = Some(hwnd);
+                return windows_core::BOOL(0);
+            }
+            windows_core::BOOL(1)
+        }
+    }
+
+    {
+        let mut ctx = Ctx { pids, hwnd: &mut found };
+        let _ = unsafe { EnumWindows(Some(enum_proc), LPARAM(&mut ctx as *mut _ as isize)) };
+    }
+
+    if let Some(hwnd) = found {
         force_foreground(hwnd);
         true
     } else {
