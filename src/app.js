@@ -30,6 +30,33 @@ function ctxColor(pct) {
 	return "var(--done)";
 }
 
+let lastOpenAt = 0;
+const tauriInvoke = window.__TAURI__?.core?.invoke || window.__TAURI__?.invoke;
+async function openSession(s) {
+	if (!tauriInvoke) return;
+	const now = performance.now();
+	if (now - lastOpenAt < 600) return;
+	lastOpenAt = now;
+	try {
+		const res = await tauriInvoke("open_session", {
+			sessionFile: s.session_file,
+			pid: s.pid,
+			cwd: s.cwd,
+		});
+		console.log("open_session ->", res);
+	} catch (e) {
+		console.error("open session failed", e);
+	}
+}
+
+rows.addEventListener("click", (e) => {
+	const tr = e.target.closest("tr");
+	if (!tr) return;
+	const sf = tr.dataset.sessionFile;
+	const s = sessions.find((x) => x.session_file === sf);
+	if (s) openSession(s);
+});
+
 function renderStats(agg) {
 	const chips = [
 		{ c: "var(--working)", num: agg.working, lbl: "работают" },
@@ -73,7 +100,7 @@ function renderRows() {
 				ctx == null
 					? '<span class="ctx-pct">—</span>'
 					: `<div class="ctx"><div class="ctx-bar"><div class="ctx-fill" style="width:${Math.min(ctx, 100).toFixed(0)}%;background:${ctxColor(ctx)}"></div></div><span class="ctx-pct">${ctx.toFixed(0)}%</span></div>`;
-			return `<tr>
+			return `<tr data-session-file="${esc(s.session_file)}" data-pid="${s.pid}" data-cwd="${esc(s.cwd)}">
         <td class="c-dot"><span class="pdot ${st}"></span></td>
         <td class="c-name"><div class="name">${esc(name)}</div><div class="meta">${esc(s.session_file)}</div><div class="cwd">${esc(short(s.cwd))}</div></td>
         <td class="c-status"><span class="pill ${st}"><span class="pdot ${st}"></span>${stRu}</span></td>

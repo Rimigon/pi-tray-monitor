@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "default",
   "windows": ["list"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "opener:allow-open-path"]
 }

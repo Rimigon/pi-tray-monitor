@@ -193,6 +193,12 @@ body {
 .grid tbody tr:last-child td {
 	border-bottom: none;
 }
+.grid tbody tr {
+	cursor: pointer;
+}
+.grid tbody tr:active {
+	background: #eef1f5;
+}
 .grid tbody tr:hover {
 	background: var(--row-hover);
 }

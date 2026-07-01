@@ -9,7 +9,8 @@
       "label": "list", "title": "Pi — сессии", "width": 900, "height": 600,
       "visible": false, "decorations": true
     }],
-    "security": { "capabilities": ["default"] }
+    "security": { "capabilities": ["default"] },
+    "withGlobalTauri": true
   },
   "bundle": { "active": true, "targets": ["msi"], "icon": ["icons/icon.png"] }
 }

@@ -18,6 +18,17 @@ tauri = { version = "2", features = ["tray-icon", "image-png"] }
 tauri-build = { version = "2" }
 winrt-notification = "0.1"
 image = { version = "0.25", default-features = false, features = ["png"] }
+dirs = "5.0"
+tauri-plugin-opener = "2"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.61", features = [
+  "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_Threading",
+  "Win32_UI_WindowsAndMessaging",
+  "Win32_Foundation",
+] }
+windows-core = "0.61"
 
 [build-dependencies]
 tauri-build = "2"

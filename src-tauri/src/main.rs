@@ -6,6 +6,7 @@ mod toast;
 mod icon;
 mod autostart;
 mod stats;
+mod open_session;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -21,6 +22,7 @@ struct AppState {
 
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let store = Arc::new(Mutex::new(SessionStore::new()));
             let (tx, _rx) = broadcast::channel::<String>(64);
@@ -94,6 +96,7 @@ fn main() {
                 }
             }
         })
+        .invoke_handler(tauri::generate_handler![open_session::open_session])
         .run(tauri::generate_context!())
         .expect("error while running pi-tray-monitor");
 }
