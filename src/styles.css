@@ -697,7 +697,7 @@ code {
 .card.full { margin-bottom: 12px; }
 .heatmap { display: flex; gap: 3px; overflow-x: auto; padding-bottom: 4px; }
 .hm-week { display: flex; flex-direction: column; gap: 3px; flex: 0 0 auto; }
-.hm-cell { width: 13px; height: 13px; border-radius: 2px; background: #eef1f5; }
+.hm-cell { width: 13px; height: 13px; border-radius: 2px; }
 
 /* крупные вертикальные бары */
 .vbars { width: 100%; }
