@@ -14,6 +14,12 @@ function fmtDate(iso) {
   if (!iso) return "—";
   return iso.slice(0, 10);
 }
+function fmtTps(v) {
+  const n = Number(v) || 0;
+  if (n <= 0) return "—";
+  if (n < 10) return n.toFixed(1) + "t/s";
+  return Math.round(n) + "t/s";
+}
 function baseName(p) {
   return String(p || "").split(/[\\/]/).filter(Boolean).pop() || p || "—";
 }
@@ -121,6 +127,8 @@ function renderStats(s) {
         <td class="num">${fmtNum(m.messages)}</td>
         <td class="num">${fmtNum(m.tokens)}</td>
         <td class="num">${m.sessions > 0 ? fmtNum(Math.round(m.tokens / m.sessions)) : "—"}</td>
+        <td class="num">${fmtTps(m.ses_tps)}</td>
+        <td class="num">${fmtTps(m.max_tps)}</td>
       </tr>`,
     )
     .join("");
@@ -136,6 +144,8 @@ function renderStats(s) {
       <td class="num">${fmtNum(r.messages)}</td>
       <td class="num">${fmtNum(r.turns)}</td>
       <td class="num">${fmtNum(r.tokens)}</td>
+      <td class="num">${fmtTps(r.ses_tps)}</td>
+      <td class="num">${fmtTps(r.max_tps)}</td>
       <td class="num">${fmtDate(r.started)}</td>
     </tr>`,
     )
@@ -157,6 +167,8 @@ function renderStats(s) {
     </div>
 
     <div class="stat-cards facts">
+      <div class="scard fact"><div class="fact-lbl">🚶 Ses</div><div class="fact-val">${fmtTps(s.speed_ses)}</div></div>
+      <div class="scard fact"><div class="fact-lbl">🚶 Max</div><div class="fact-val">${fmtTps(s.speed_max)}</div></div>
       <div class="scard fact"><div class="fact-lbl">🔥 Серия дней</div><div class="fact-val">${s.streak}</div></div>
       <div class="scard fact"><div class="fact-lbl">Любимая модель</div><div class="fact-val small">${esc(s.favorite_model || "—")}</div></div>
       <div class="scard fact"><div class="fact-lbl">Любимый проект</div><div class="fact-val small">${esc(baseName(s.favorite_project || "—"))}</div></div>
@@ -207,16 +219,16 @@ function renderStats(s) {
     <section class="card pad">
       <h3 class="card-h">Модели</h3>
       <table class="mtable">
-        <thead><tr><th>Модель</th><th>Сессий</th><th>Сообщений</th><th>Токенов</th><th>ср./сесс.</th></tr></thead>
-        <tbody>${modelRows || '<tr><td colspan="5">—</td></tr>'}</tbody>
+        <thead><tr><th>Модель</th><th>Сессий</th><th>Сообщений</th><th>Токенов</th><th>ср./сесс.</th><th>Ses</th><th>Max</th></tr></thead>
+        <tbody>${modelRows || '<tr><td colspan="7">—</td></tr>'}</tbody>
       </table>
     </section>
 
     <section class="card pad">
       <h3 class="card-h">Топ сессий (по токенам)</h3>
       <table class="mtable">
-        <thead><tr><th>Сессия</th><th>Модель</th><th>Сообщ.</th><th>Ходов</th><th>Токенов</th><th>Начата</th></tr></thead>
-        <tbody>${archiveRows || '<tr><td colspan="6">—</td></tr>'}</tbody>
+        <thead><tr><th>Сессия</th><th>Модель</th><th>Сообщ.</th><th>Ходов</th><th>Токенов</th><th>Ses</th><th>Max</th><th>Начата</th></tr></thead>
+        <tbody>${archiveRows || '<tr><td colspan="8">—</td></tr>'}</tbody>
       </table>
     </section>
   `;

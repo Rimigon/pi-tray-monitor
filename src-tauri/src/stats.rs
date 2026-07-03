@@ -31,6 +31,8 @@ pub struct ModelRow {
     pub tokens: u64,
     pub cache_read: u64,
     pub input: u64,
+    pub ses_tps: f64,
+    pub max_tps: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -44,6 +46,8 @@ pub struct SessionRow {
     pub tokens: u64,
     pub started: String,
     pub last: String,
+    pub ses_tps: f64,
+    pub max_tps: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -71,6 +75,8 @@ pub struct Stats {
     pub session_list: Vec<SessionRow>,
     pub scanned_sessions: u64,
     pub errors: u64,
+    pub speed_ses: f64,
+    pub speed_max: f64,
 }
 
 fn sessions_dir() -> Option<PathBuf> {
@@ -88,6 +94,72 @@ fn hour_of(ts: &str) -> Option<u64> {
 }
 fn first_word(s: &str) -> String {
     s.split_whitespace().next().unwrap_or("").to_string()
+}
+
+/// Дни от 1970-01-01 для гражданской даты (алгоритм Говарда Хиннанта).
+fn days_from_civil(y: i32, m: u32, d: u32) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = (y - era * 400) as u64;
+    let mp = if m > 2 { m - 3 } else { m + 9 };
+    let doy = (153 * mp as u64 + 2) / 5 + d as u64 - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era as i64 * 146097 + doe as i64 - 719468
+}
+
+/// Парсит ISO-8601 вида "2026-06-08T08:10:38.649Z" в секунды от эпохи (UTC, f64).
+fn epoch_secs(ts: &str) -> Option<f64> {
+    let s = ts;
+    let y: i32 = s.get(0..4)?.parse().ok()?;
+    let mo: u32 = s.get(5..7)?.parse().ok()?;
+    let d: u32 = s.get(8..10)?.parse().ok()?;
+    let h: u32 = s.get(11..13)?.parse().ok()?;
+    let mi: u32 = s.get(14..16)?.parse().ok()?;
+    let se: u32 = s.get(17..19)?.parse().ok()?;
+    let ms: f64 = s
+        .get(20..23)
+        .and_then(|x| x.parse::<f64>().ok())
+        .unwrap_or(0.0);
+    let days = days_from_civil(y, mo, d);
+    Some(days as f64 * 86400.0 + h as f64 * 3600.0 + mi as f64 * 60.0 + se as f64 + ms / 1000.0)
+}
+
+/// Накопитель для расчёта скорости (Ses = токены/длительность, Max = максимальная скорость хода).
+#[derive(Default, Clone)]
+struct SpeedAcc {
+    first: Option<f64>,
+    last: Option<f64>,
+    prev: Option<f64>,
+    total_tokens: u64,
+    max_tps: f64,
+}
+impl SpeedAcc {
+    fn record(&mut self, ts: f64, out_tokens: u64) {
+        if self.first.is_none() {
+            self.first = Some(ts);
+        }
+        if let Some(p) = self.prev {
+            let dur = ts - p;
+            if dur >= 1.0 {
+                let tps = out_tokens as f64 / dur;
+                if tps > self.max_tps {
+                    self.max_tps = tps;
+                }
+            }
+        }
+        self.prev = Some(ts);
+        self.last = Some(ts);
+        self.total_tokens += out_tokens;
+    }
+    fn ses_tps(&self) -> f64 {
+        match (self.first, self.last) {
+            (Some(a), Some(b)) if b > a => self.total_tokens as f64 / (b - a),
+            _ => 0.0,
+        }
+    }
+    fn max_tps(&self) -> f64 {
+        self.max_tps
+    }
 }
 
 fn collect_files(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -143,6 +215,10 @@ pub fn scan() -> Stats {
     let mut last_ts: Option<String> = None;
     let mut session_rows: Vec<SessionRow> = Vec::new();
 
+    // Скорость: общий накопитель + по моделям.
+    let mut g_speed = SpeedAcc::default();
+    let mut model_speed: HashMap<String, SpeedAcc> = HashMap::new();
+
     for f in &files {
         let txt = match std::fs::read_to_string(f) {
             Ok(t) => t,
@@ -155,8 +231,9 @@ pub fn scan() -> Stats {
             file: f.to_string_lossy().to_string(),
             ..Default::default()
         };
-        let mut model_counted_for_session = false; // чтобы sessions у модели +1 один раз
+        let mut model_counted_for_session = false;
         let mut name = String::new();
+        let mut sess_speed = SpeedAcc::default();
 
         for line in txt.lines() {
             if line.trim().is_empty() {
@@ -244,9 +321,20 @@ pub fn scan() -> Stats {
                             if let Some(dp) = day_map.get_mut(&day_of(ts)) {
                                 dp.tokens += tot;
                             }
+                            // Скорость: общий/сессия/модель накопители (по output токенам).
+                            if let Some(t) = epoch_secs(ts) {
+                                sess_speed.record(t, out);
+                                g_speed.record(t, out);
+                            }
                             let model = msg.get("model").and_then(|x| x.as_str()).unwrap_or("");
                             if !model.is_empty() {
                                 row.model = model.to_string();
+                                if let Some(t) = epoch_secs(ts) {
+                                    model_speed
+                                        .entry(model.to_string())
+                                        .or_default()
+                                        .record(t, out);
+                                }
                                 let m = model_map.entry(model.to_string()).or_default();
                                 m.model = model.to_string();
                                 m.messages += 1;
@@ -314,6 +402,8 @@ pub fn scan() -> Stats {
                 .to_string();
         }
         *project_map.entry(row.cwd.clone()).or_insert(0) += row.messages;
+        row.ses_tps = sess_speed.ses_tps();
+        row.max_tps = sess_speed.max_tps();
         session_rows.push(row);
     }
 
@@ -341,9 +431,17 @@ pub fn scan() -> Stats {
     s.top_files = top_n(file_map, 10);
     s.models = {
         let mut m: Vec<ModelRow> = model_map.into_values().collect();
+        for mr in m.iter_mut() {
+            if let Some(ms) = model_speed.get(&mr.model) {
+                mr.ses_tps = ms.ses_tps();
+                mr.max_tps = ms.max_tps();
+            }
+        }
         m.sort_by(|a, b| b.tokens.cmp(&a.tokens));
         m
     };
+    s.speed_ses = g_speed.ses_tps();
+    s.speed_max = g_speed.max_tps();
     s.favorite_model = s.models.first().map(|m| m.model.clone());
     s.favorite_project = project_map
         .iter()
@@ -423,4 +521,38 @@ fn days_in_month(y: i32, m: u32) -> u32 {
 }
 fn is_leap(y: i32) -> bool {
     (y % 4 == 0 && y % 100 != 0) || y % 400 == 0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn epoch_secs_parses_iso() {
+        let ts = "2026-06-08T08:10:38.649Z";
+        let secs = epoch_secs(ts).unwrap();
+        // 2026-06-08 08:10:38 UTC
+        assert!(secs > 1_777_000_000.0);
+        // Проверяем миллисекунды.
+        assert!((secs - secs.floor() - 0.649).abs() < 0.001);
+    }
+
+    #[test]
+    fn speed_acc_computes_max() {
+        let mut acc = SpeedAcc::default();
+        acc.record(100.0, 50); // базовая точка
+        acc.record(110.0, 80); // dur=10 → 8 t/s
+        acc.record(115.0, 100); // dur=5 → 20 t/s (максимум)
+        acc.record(115.5, 1000); // dur=0.5 < 1 → игнорируется для max
+        assert!((acc.ses_tps() - 79.354_839).abs() < 0.001);
+        assert!((acc.max_tps() - 20.0).abs() < 0.001);
+    }
+
+    #[test]
+    fn speed_acc_zero_with_single_point() {
+        let mut acc = SpeedAcc::default();
+        acc.record(100.0, 50);
+        assert_eq!(acc.ses_tps(), 0.0);
+        assert_eq!(acc.max_tps(), 0.0);
+    }
 }
