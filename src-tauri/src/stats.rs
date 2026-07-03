@@ -326,7 +326,7 @@ pub fn scan() -> Stats {
             file: f.to_string_lossy().to_string(),
             ..Default::default()
         };
-        let mut model_counted_for_session = false;
+        let mut models_in_session: BTreeSet<String> = BTreeSet::new();
         let mut name = String::new();
         let mut sess_speed = SpeedAcc::default();
 
@@ -430,15 +430,16 @@ pub fn scan() -> Stats {
                                         .or_default()
                                         .record(t, out);
                                 }
+                                let is_first_for_model = !models_in_session.iter().any(|x| x == model);
                                 let m = model_map.entry(model.to_string()).or_default();
                                 m.model = model.to_string();
                                 m.messages += 1;
                                 m.tokens += tot;
                                 m.cache_read += cr;
                                 m.input += inp;
-                                if !model_counted_for_session {
+                                if is_first_for_model {
                                     m.sessions += 1;
-                                    model_counted_for_session = true;
+                                    models_in_session.insert(model.to_string());
                                 }
 
                                 // Расширенная агрегация по моделям.
@@ -448,6 +449,9 @@ pub fn scan() -> Stats {
                                         model: model.to_string(),
                                         ..Default::default()
                                     });
+                                if is_first_for_model {
+                                    sm.sessions += 1;
+                                }
                                 sm.messages += 1;
                                 sm.turns += 1;
                                 sm.tokens += tot;
