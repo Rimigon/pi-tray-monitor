@@ -299,6 +299,17 @@ pub fn scan() -> Stats {
     let mut last_ts: Option<String> = None;
     let mut session_rows: Vec<SessionRow> = Vec::new();
 
+    // Новые накопители по моделям: сводка, дни недели, месяцы, часы, тренд.
+    let mut model_summary_map: HashMap<String, ModelSummary> = HashMap::new();
+    let mut model_dow_map: HashMap<String, [ModelPeriodRow; 7]> = HashMap::new();
+    let mut model_month_map: HashMap<String, [ModelPeriodRow; 12]> = HashMap::new();
+    let mut model_hour_map: HashMap<String, [ModelHourCell; 24]> = HashMap::new();
+    let mut model_trend_map: HashMap<String, HashMap<String, u64>> = HashMap::new();
+    let mut model_first_ts: HashMap<String, Option<String>> = HashMap::new();
+    let mut model_last_ts: HashMap<String, Option<String>> = HashMap::new();
+    let mut model_dow_counts: HashMap<String, [u64; 7]> = HashMap::new();
+    let mut model_hour_counts: HashMap<String, [u64; 24]> = HashMap::new();
+
     // Скорость: общий накопитель + по моделям.
     let mut g_speed = SpeedAcc::default();
     let mut model_speed: HashMap<String, SpeedAcc> = HashMap::new();
@@ -428,6 +439,97 @@ pub fn scan() -> Stats {
                                 if !model_counted_for_session {
                                     m.sessions += 1;
                                     model_counted_for_session = true;
+                                }
+
+                                // Расширенная агрегация по моделям.
+                                let sm = model_summary_map
+                                    .entry(model.to_string())
+                                    .or_insert_with(|| ModelSummary {
+                                        model: model.to_string(),
+                                        ..Default::default()
+                                    });
+                                sm.messages += 1;
+                                sm.turns += 1;
+                                sm.tokens += tot;
+                                sm.input += inp;
+                                sm.output += out;
+                                sm.cache_read += cr;
+                                sm.cache_write += cw;
+                                bump_max(
+                                    model_first_ts.entry(model.to_string()).or_default(),
+                                    ts,
+                                    false,
+                                );
+                                bump_max(
+                                    model_last_ts.entry(model.to_string()).or_default(),
+                                    ts,
+                                    true,
+                                );
+
+                                if let Some(dow) = dow_of(ts) {
+                                    let arr = model_dow_map
+                                        .entry(model.to_string())
+                                        .or_default();
+                                    let p = &mut arr[dow as usize];
+                                    p.period = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Суб"]
+                                        [dow as usize]
+                                        .to_string();
+                                    p.messages += 1;
+                                    p.turns += 1;
+                                    p.tokens += tot;
+                                    p.input += inp;
+                                    p.output += out;
+                                    p.cache_read += cr;
+                                    p.cache_write += cw;
+                                    model_dow_counts
+                                        .entry(model.to_string())
+                                        .or_default()[dow as usize] += 1;
+                                }
+
+                                let mo = ts
+                                    .get(5..7)
+                                    .and_then(|x| x.parse::<u32>().ok())
+                                    .unwrap_or(1)
+                                    .saturating_sub(1) as usize;
+                                {
+                                    let arr = model_month_map
+                                        .entry(model.to_string())
+                                        .or_default();
+                                    let p = &mut arr[mo];
+                                    p.period = [
+                                        "Янв", "Фев", "Мар", "Апр", "Май", "Июн", "Июл", "Авг",
+                                        "Сен", "Окт", "Ноя", "Дек",
+                                    ][mo]
+                                        .to_string();
+                                    p.messages += 1;
+                                    p.turns += 1;
+                                    p.tokens += tot;
+                                    p.input += inp;
+                                    p.output += out;
+                                    p.cache_read += cr;
+                                    p.cache_write += cw;
+                                }
+
+                                if let Some(h) = hour_of(ts) {
+                                    let arr = model_hour_map
+                                        .entry(model.to_string())
+                                        .or_default();
+                                    let c = &mut arr[h as usize];
+                                    c.hour = h as u8;
+                                    c.messages += 1;
+                                    c.tokens += tot;
+                                    model_hour_counts
+                                        .entry(model.to_string())
+                                        .or_default()[h as usize] += 1;
+                                }
+
+                                let d = day_of(ts);
+                                if !d.is_empty() {
+                                    *model_trend_map
+                                        .entry(model.to_string())
+                                        .or_default()
+                                        .entry(d)
+                                        .or_insert(0) += tot;
                                 }
                             }
                         }
