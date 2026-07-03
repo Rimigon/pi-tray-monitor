@@ -51,6 +51,56 @@ pub struct SessionRow {
 }
 
 #[derive(Debug, Clone, Serialize, Default)]
+pub struct ModelSummary {
+    pub model: String,
+    pub sessions: u64,
+    pub messages: u64,
+    pub turns: u64,
+    pub tokens: u64,
+    pub input: u64,
+    pub output: u64,
+    pub cache_read: u64,
+    pub cache_write: u64,
+    pub avg_turn_tokens: u64,
+    pub avg_session_tokens: u64,
+    pub ses_tps: f64,
+    pub max_tps: f64,
+    pub favorite_day_of_week: Option<String>,
+    pub favorite_hour: Option<u8>,
+    pub first_used: Option<String>,
+    pub last_used: Option<String>,
+    pub pct_input: u8,
+    pub pct_output: u8,
+    pub pct_cache: u8,
+}
+
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct ModelPeriodRow {
+    pub period: String,
+    pub sessions: u64,
+    pub messages: u64,
+    pub turns: u64,
+    pub tokens: u64,
+    pub input: u64,
+    pub output: u64,
+    pub cache_read: u64,
+    pub cache_write: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct ModelHourCell {
+    pub hour: u8,
+    pub tokens: u64,
+    pub messages: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct ModelTrendPoint {
+    pub day: String,
+    pub model_tokens: Vec<(String, u64)>,
+}
+
+#[derive(Debug, Clone, Serialize, Default)]
 pub struct Stats {
     pub sessions: u64,
     pub messages: u64,
@@ -62,6 +112,11 @@ pub struct Stats {
     pub today_sessions: u64,
     pub days: Vec<DayPoint>,
     pub models: Vec<ModelRow>,
+    pub model_summaries: Vec<ModelSummary>,
+    pub model_by_weekday: HashMap<String, Vec<ModelPeriodRow>>,
+    pub model_by_month: HashMap<String, Vec<ModelPeriodRow>>,
+    pub model_hour_matrix: HashMap<String, Vec<ModelHourCell>>,
+    pub model_trend: Vec<ModelTrendPoint>,
     pub tools: Vec<(String, u64)>,
     pub top_programs: Vec<(String, u64)>,
     pub top_files: Vec<(String, u64)>,
