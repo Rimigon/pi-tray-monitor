@@ -69,7 +69,20 @@
         <div id="stats-loading" class="empty">
           Собираю статистику по сессиям…
         </div>
-        <div id="stats-body" hidden></div>
+        <div id="stats-body" hidden>
+          <div id="stats-period-bar" class="period-bar" hidden>
+            <button class="period-btn active" data-period="all" type="button">
+              Всё время
+            </button>
+            <button class="period-btn" data-period="weekday" type="button">
+              По дням недели
+            </button>
+            <button class="period-btn" data-period="month" type="button">
+              По месяцам
+            </button>
+          </div>
+          <div id="stats-content"></div>
+        </div>
       </section>
 
       <section id="view-settings" class="view" hidden>
@@ -84,8 +97,8 @@
             <span>Системный звук при тех же событиях</span>
           </label>
           <p class="opt-sub">
-            Срабатывает только когда окно сессии не в фокусе.
-            Настройки также доступны в меню трея.
+            Срабатывает только когда окно сессии не в фокусе. Настройки также
+            доступны в меню трея.
           </p>
         </section>
       </section>
