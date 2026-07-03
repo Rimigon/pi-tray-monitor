@@ -626,6 +626,78 @@ pub fn scan() -> Stats {
         m.sort_by(|a, b| b.tokens.cmp(&a.tokens));
         m
     };
+
+    s.model_summaries = {
+        let mut v: Vec<ModelSummary> = model_summary_map.into_values().map(|mut sm| {
+            sm.avg_turn_tokens = if sm.turns > 0 { sm.tokens / sm.turns } else { 0 };
+            sm.avg_session_tokens = if sm.sessions > 0 { sm.tokens / sm.sessions } else { 0 };
+            if let Some(ms) = model_speed.get(&sm.model) {
+                sm.ses_tps = ms.ses_tps();
+                sm.max_tps = ms.max_tps();
+            }
+            if sm.tokens > 0 {
+                sm.pct_input = ((sm.input as f64 / sm.tokens as f64) * 100.0) as u8;
+                sm.pct_output = ((sm.output as f64 / sm.tokens as f64) * 100.0) as u8;
+                sm.pct_cache = (((sm.cache_read + sm.cache_write) as f64 / sm.tokens as f64) * 100.0) as u8;
+            }
+            sm.favorite_day_of_week = model_dow_counts.get(&sm.model)
+                .and_then(|counts| counts.iter().enumerate().max_by_key(|(_, c)| **c).map(|(i, _)| ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Суб"][i].to_string()));
+            sm.favorite_hour = model_hour_counts.get(&sm.model)
+                .and_then(|counts| counts.iter().enumerate().max_by_key(|(_, c)| **c).map(|(i, _)| i as u8));
+            sm.first_used = model_first_ts.remove(&sm.model).unwrap_or_default();
+            sm.last_used = model_last_ts.remove(&sm.model).unwrap_or_default();
+            sm
+        }).collect();
+        v.sort_by(|a, b| b.tokens.cmp(&a.tokens));
+        v
+    };
+
+    s.model_by_weekday = model_dow_map.into_iter()
+        .map(|(k, mut v)| {
+            v.iter_mut().enumerate().for_each(|(i, p)| {
+                if p.period.is_empty() { p.period = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Суб"][i].to_string(); }
+            });
+            (k, v.to_vec())
+        })
+        .collect();
+    s.model_by_month = model_month_map.into_iter()
+        .map(|(k, mut v)| {
+            v.iter_mut().enumerate().for_each(|(i, p)| {
+                if p.period.is_empty() { p.period = ["Янв", "Фев", "Мар", "Апр", "Май", "Июн", "Июл", "Авг", "Сен", "Окт", "Ноя", "Дек"][i].to_string(); }
+            });
+            (k, v.to_vec())
+        })
+        .collect();
+    s.model_hour_matrix = model_hour_map.into_iter()
+        .map(|(k, mut v)| {
+            v.iter_mut().enumerate().for_each(|(i, c)| {
+                if c.hour == 0 && c.tokens == 0 && c.messages == 0 { c.hour = i as u8; }
+            });
+            (k, v.to_vec())
+        })
+        .collect();
+
+    s.model_trend = {
+        let mut all_days: BTreeSet<String> = BTreeSet::new();
+        for days in model_trend_map.values() {
+            for d in days.keys() { all_days.insert(d.clone()); }
+        }
+        let all_days: Vec<String> = all_days.into_iter().collect();
+        let last21: Vec<String> = all_days.into_iter().rev().take(21).collect::<Vec<_>>().into_iter().rev().collect();
+        let top_models: Vec<String> = s.model_summaries.iter().take(8).map(|m| m.model.clone()).collect();
+        last21.into_iter().map(|day| {
+            let mut model_tokens: Vec<(String, u64)> = top_models.iter()
+                .map(|m| (m.clone(), model_trend_map.get(m).and_then(|d| d.get(&day).copied()).unwrap_or(0)))
+                .collect();
+            let other: u64 = model_trend_map.iter()
+                .filter(|(m, _)| !top_models.contains(m))
+                .map(|(_, d)| d.get(&day).copied().unwrap_or(0))
+                .sum();
+            model_tokens.push(("другие".to_string(), other));
+            ModelTrendPoint { day, model_tokens }
+        }).collect()
+    };
+
     s.speed_ses = g_speed.ses_tps();
     s.speed_max = g_speed.max_tps();
     s.favorite_model = s.models.first().map(|m| m.model.clone());
