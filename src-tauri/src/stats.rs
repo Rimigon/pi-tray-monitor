@@ -147,6 +147,35 @@ fn day_of(ts: &str) -> String {
 fn hour_of(ts: &str) -> Option<u64> {
     ts.get(11..13)?.parse().ok()
 }
+fn dow_of(ts: &str) -> Option<u8> {
+    let s = ts.get(0..10)?;
+    let p: Vec<&str> = s.split('-').collect();
+    if p.len() != 3 {
+        return None;
+    }
+    let y: i32 = p[0].parse().ok()?;
+    let m: u32 = p[1].parse().ok()?;
+    let d: u32 = p[2].parse().ok()?;
+    // алгормит Зеллера; 0=Воскресенье, 1=Понедельник, ..., 6=Суббота
+    let (y, m) = if m < 3 { (y - 1, m + 12) } else { (y, m) };
+    let k = y % 100;
+    let j = y / 100;
+    let h = (d as i32 + (13 * (m + 1) as i32) / 5 + k + k / 4 + j / 4 + 5 * j) % 7;
+    Some(((h + 6) % 7) as u8)
+}
+fn month_label(ts: &str) -> String {
+    const NAMES: [&str; 12] = [
+        "Янв", "Фев", "Мар", "Апр", "Май", "Июн", "Июл", "Авг", "Сен", "Окт", "Ноя", "Дек",
+    ];
+    let m = ts
+        .get(5..7)
+        .and_then(|x| x.parse::<u32>().ok())
+        .unwrap_or(1) as usize;
+    NAMES[(m.saturating_sub(1)) % 12].to_string()
+}
+fn ym_of(ts: &str) -> String {
+    ts.get(0..7).unwrap_or("").to_string()
+}
 fn first_word(s: &str) -> String {
     s.split_whitespace().next().unwrap_or("").to_string()
 }
@@ -609,5 +638,16 @@ mod tests {
         acc.record(100.0, 50);
         assert_eq!(acc.ses_tps(), 0.0);
         assert_eq!(acc.max_tps(), 0.0);
+    }
+
+    #[test]
+    fn dow_and_month_helpers() {
+        let ts = "2026-06-08T08:10:38.649Z"; // понедельник
+        assert_eq!(dow_of(ts), Some(1));
+        assert_eq!(month_label(ts), "Июн");
+        assert_eq!(ym_of(ts), "2026-06");
+
+        let ts2 = "2026-06-07T00:00:00Z"; // воскресенье
+        assert_eq!(dow_of(ts2), Some(0));
     }
 }
