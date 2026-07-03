@@ -559,7 +559,6 @@ code {
 
 /* (старые правила вертикальных баров убраны — см. блок v2 ниже) */
 
-
 /* Horizontal bars */
 .bars {
 	display: flex;
@@ -694,19 +693,175 @@ code {
 }
 
 /* === v2: heatmap по неделям + крупные графики === */
-.card.full { margin-bottom: 12px; width: 100%; }
-.heatmap { display: grid; grid-template-columns: repeat(16, 1fr); gap: 4px; width: 100%; min-height: 140px; }
-.hm-week { display: grid; grid-template-rows: repeat(7, 1fr); gap: 4px; }
-.hm-cell { width: 100%; min-height: 16px; border-radius: 2px; }
+.card.full {
+	margin-bottom: 12px;
+	width: 100%;
+}
+.heatmap {
+	display: grid;
+	grid-template-columns: repeat(16, 1fr);
+	gap: 4px;
+	width: 100%;
+	min-height: 140px;
+}
+.hm-week {
+	display: grid;
+	grid-template-rows: repeat(7, 1fr);
+	gap: 4px;
+}
+.hm-cell {
+	width: 100%;
+	min-height: 16px;
+	border-radius: 2px;
+}
 
 /* крупные вертикальные бары */
-.vbars { width: 100%; }
-.vbars-plot { display: flex; align-items: flex-end; gap: 3px; width: 100%; }
-.vbar { flex: 1 1 0; min-width: 8px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; }
-.vbar-col { width: 80%; max-width: 28px; border-radius: 3px 3px 0 0; min-height: 2px; }
-.vbars-x { display: flex; gap: 3px; margin-top: 6px; }
-.vbars-x .vbar-x { flex: 1 1 0; min-width: 8px; text-align: center; font-size: 10px; color: var(--text-faint); white-space: nowrap; }
+.vbars {
+	width: 100%;
+}
+.vbars-plot {
+	display: flex;
+	align-items: flex-end;
+	gap: 3px;
+	width: 100%;
+}
+.vbar {
+	flex: 1 1 0;
+	min-width: 8px;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: flex-end;
+}
+.vbar-col {
+	width: 80%;
+	max-width: 28px;
+	border-radius: 3px 3px 0 0;
+	min-height: 2px;
+}
+.vbars-x {
+	display: flex;
+	gap: 3px;
+	margin-top: 6px;
+}
+.vbars-x .vbar-x {
+	flex: 1 1 0;
+	min-width: 8px;
+	text-align: center;
+	font-size: 10px;
+	color: var(--text-faint);
+	white-space: nowrap;
+}
 
 /* legend аккуратнее */
-.legend-lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1 1 auto; }
-.legend-row { min-width: 0; }
+.legend-lbl {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	min-width: 0;
+	flex: 1 1 auto;
+}
+.legend-row {
+	min-width: 0;
+}
+
+/* --- period selector for model stats --- */
+.period-bar {
+	display: flex;
+	gap: 0.5rem;
+	padding: 0.75rem 1rem;
+	border-bottom: 1px solid var(--border);
+	background: var(--surface);
+}
+.period-btn {
+	background: var(--panel, var(--surface));
+	border: 1px solid var(--border);
+	color: var(--text);
+	padding: 0.35rem 0.85rem;
+	border-radius: 999px;
+	cursor: pointer;
+	font-size: 0.85rem;
+	transition: background 0.15s, border-color 0.15s;
+}
+.period-btn.active,
+.period-btn:hover {
+	background: var(--working);
+	border-color: var(--working);
+	color: #fff;
+}
+
+/* --- model heatmap --- */
+.model-heatmap {
+	display: grid;
+	grid-template-columns: auto repeat(24, 1fr);
+	gap: 1px 2px;
+	align-items: center;
+	font-size: 0.7rem;
+}
+.model-heatmap .hm-label {
+	font-size: 0.75rem;
+	padding-right: 0.5rem;
+	white-space: nowrap;
+	color: var(--text-muted);
+	text-align: right;
+}
+.model-heatmap .hm-cell {
+	height: 14px;
+	border-radius: 2px;
+}
+
+/* --- trend chart --- */
+.trend-chart {
+	position: relative;
+	height: 180px;
+}
+.trend-chart svg {
+	width: 100%;
+	height: 100%;
+	overflow: visible;
+}
+.trend-line {
+	fill: none;
+	stroke-width: 2;
+}
+
+/* --- model period tables --- */
+.mperiod-table th,
+.mperiod-table td {
+	text-align: right;
+	padding: 0.35rem 0.5rem;
+}
+.mperiod-table td:first-child,
+.mperiod-table th:first-child {
+	text-align: left;
+}
+.model-group {
+	margin-top: 1rem;
+}
+.model-group:first-child {
+	margin-top: 0;
+}
+.model-group-h {
+	font-size: 0.9rem;
+	font-weight: 600;
+	margin-bottom: 0.25rem;
+	color: var(--text);
+}
+.model-group-h .meta {
+	font-weight: 400;
+	color: var(--text-muted);
+	margin-left: 0.5rem;
+}
+.mperiod-bar {
+	display: flex;
+	gap: 1px;
+	height: 10px;
+	margin: 0.25rem 0 0.5rem;
+	border-radius: 3px;
+	overflow: hidden;
+}
+.mperiod-seg {
+	min-width: 2px;
+	flex: 1 1 auto;
+}
+
