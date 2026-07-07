@@ -3,6 +3,12 @@ mod cmdline {
         cmd.contains("pi-coding-agent")
     }
 
+    /// Decode a NUL-terminated UTF-16 slice read from another process.
+    ///
+    /// Uses `String::from_utf16_lossy` intentionally: the command line comes from
+    /// a live process and may contain partial or invalid UTF-16 data. Replacing
+    /// invalid sequences keeps process discovery resilient instead of failing the
+    /// entire scan over one malformed command line.
     pub fn parse_cmdline(data: &[u16]) -> String {
         let s: Vec<u16> = data.iter().copied().take_while(|b| *b != 0).collect();
         String::from_utf16_lossy(&s)
@@ -56,9 +62,11 @@ mod win {
         addr: *const u16,
         max_len: usize,
     ) -> Option<Vec<u16>> {
+        const MAX_U16_WORDS: usize = 32 * 1024;
         if addr.is_null() || max_len == 0 {
             return None;
         }
+        let max_len = max_len.min(MAX_U16_WORDS);
         let mut out = vec![0u16; max_len];
         let mut read = 0usize;
         let ok = unsafe {
@@ -144,15 +152,17 @@ mod win {
     }
 
     pub async fn scan_and_seed(store: Arc<Mutex<SessionStore>>) {
-        unsafe {
-            let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
-                return;
+        let discovered: Vec<(u32, String, Instant)> = tokio::task::spawn_blocking(move || {
+            let snap = match unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) } {
+                Ok(snap) => snap,
+                Err(_) => return Vec::new(),
             };
             let snap = ToolhelpSnapshot(snap);
 
             let mut pe = PROCESSENTRY32W::default();
             pe.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
-            if Process32FirstW(snap.0, &mut pe).is_ok() {
+            let mut out = Vec::new();
+            if unsafe { Process32FirstW(snap.0, &mut pe) }.is_ok() {
                 loop {
                     let pid = pe.th32ProcessID;
                     let exe = String::from_utf16_lossy(
@@ -166,17 +176,24 @@ mod win {
                         if let Some(cmd) = process_cmdline(pid) {
                             if is_pi_cmdline(&cmd) {
                                 let cwd = process_cwd(pid);
-                                let mut s = store.lock().await;
-                                s.seed_from_process(pid, cwd, Instant::now());
+                                out.push((pid, cwd, Instant::now()));
                             }
                         }
                     }
-                    if Process32NextW(snap.0, &mut pe).is_err() {
+                    if unsafe { Process32NextW(snap.0, &mut pe) }.is_err() {
                         break;
                     }
                 }
             }
             // snap is closed automatically by ToolhelpSnapshot::drop.
+            out
+        })
+        .await
+        .unwrap_or_default();
+
+        let mut s = store.lock().await;
+        for (pid, cwd, now) in discovered {
+            s.seed_from_process(pid, cwd, now);
         }
     }
 }
@@ -187,7 +204,6 @@ pub use win::scan_and_seed;
 #[cfg(not(target_os = "windows"))]
 mod stub {
     use std::sync::Arc;
-    use std::time::Instant;
     use tokio::sync::Mutex;
     use crate::store::SessionStore;
 
