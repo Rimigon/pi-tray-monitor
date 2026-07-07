@@ -43,9 +43,16 @@ async fn report(State(st): State<HubState>, body: Json<serde_json::Value>) -> im
         Ok(r) => r,
         Err(_) => return (axum::http::StatusCode::BAD_REQUEST, "bad report"),
     };
+    let pid_for_merge = match &report {
+        Report::Register { pid, .. } => Some(*pid),
+        _ => None,
+    };
     let view_json = {
         let mut store = st.store.lock().await;
         store.handle_report(report, std::time::Instant::now());
+        if let Some(pid) = pid_for_merge {
+            store.merge_register(pid, std::time::Instant::now());
+        }
         serde_json::to_string(&store.snapshot()).unwrap_or_default()
     };
     let _ = st.tx.send(view_json);

@@ -15,6 +15,7 @@ mod cmdline {
     }
 }
 
+#[cfg(test)]
 pub use cmdline::{is_pi_cmdline, parse_cmdline};
 
 #[cfg(target_os = "windows")]

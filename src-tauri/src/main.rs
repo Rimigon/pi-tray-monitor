@@ -8,6 +8,7 @@ mod autostart;
 mod stats;
 mod open_session;
 mod settings;
+mod probe;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -100,6 +101,16 @@ fn main() {
                 stats: Arc::new(Mutex::new(None)),
                 stats_at: Arc::new(Mutex::new(std::time::Instant::now())),
             };
+            // Periodic scan for already-running pi processes
+            {
+                let store = store.clone();
+                tauri::async_runtime::spawn(async move {
+                    loop {
+                        probe::scan_and_seed(store.clone()).await;
+                        tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+                    }
+                });
+            }
             // hub
             tauri::async_runtime::spawn(async move {
                 if let Err(e) = hub::spawn_hub(hub_state).await {
