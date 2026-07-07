@@ -64,6 +64,7 @@ pub struct Aggregate {
 }
 
 pub const HEARTBEAT_TIMEOUT: Duration = Duration::from_secs(10);
+pub const STUB_TIMEOUT: Duration = Duration::from_secs(60);
 
 pub struct SessionStore {
     sessions: HashMap<String, SessionView>,
@@ -168,8 +169,14 @@ impl SessionStore {
             self.sessions
                 .values_mut()
                 .for_each(|v| v.last_seen_ms += elapsed);
-            self.sessions
-                .retain(|_, v| v.last_seen_ms <= HEARTBEAT_TIMEOUT.as_millis());
+            self.sessions.retain(|_, v| {
+                let timeout = if v.session_file.starts_with("pid://") {
+                    STUB_TIMEOUT
+                } else {
+                    HEARTBEAT_TIMEOUT
+                };
+                v.last_seen_ms <= timeout.as_millis()
+            });
         }
     }
 
@@ -239,8 +246,16 @@ impl SessionStore {
             return;
         };
         // Найти реальную сессию с тем же PID (должна быть добавлена handle_report).
-        if let Some(real) = self.sessions.values_mut().find(|v| v.pid == pid && v.session_file != stub_key) {
-            real.last_seen_ms = stub.last_seen_ms;
+        // Переносим возраст стаба только если он "свежее" (меньше last_seen_ms),
+        // чтобы не состарить уже активную реальную сессию при повторном Register.
+        if let Some(real) = self
+            .sessions
+            .values_mut()
+            .find(|v| v.pid == pid && v.session_file != stub_key)
+        {
+            if stub.last_seen_ms < real.last_seen_ms {
+                real.last_seen_ms = stub.last_seen_ms;
+            }
         }
     }
 }
@@ -349,6 +364,28 @@ mod tests {
     }
 
     #[test]
+    fn reaper_keeps_stub_within_stub_timeout() {
+        let mut s = SessionStore::new();
+        s.seed_from_process(1234, "C:/p".into(), Instant::now());
+        // Стабы живут 60 с, а не 10 с: 30 с должны быть безопасны.
+        let base = Instant::now();
+        s.tick_reaper(base);
+        s.tick_reaper(base + std::time::Duration::from_secs(30));
+        assert_eq!(s.snapshot().len(), 1);
+    }
+
+    #[test]
+    fn reaper_drops_stub_after_stub_timeout() {
+        let mut s = SessionStore::new();
+        s.seed_from_process(1234, "C:/p".into(), Instant::now());
+        // После 70 с стаб должен быть удалён (STUB_TIMEOUT = 60 с).
+        let base = Instant::now();
+        s.tick_reaper(base);
+        s.tick_reaper(base + std::time::Duration::from_secs(70));
+        assert!(s.snapshot().is_empty());
+    }
+
+    #[test]
     fn seed_from_process_creates_stub_session() {
         let mut s = SessionStore::new();
         s.seed_from_process(1234, "C:/p".into(), Instant::now());
@@ -380,5 +417,36 @@ mod tests {
         assert_eq!(snap[0].session_file, "/a.jsonl");
         assert_eq!(snap[0].session_name, Some("x".into()));
         assert_eq!(snap[0].model, Some("openai/gpt-4".into()));
+    }
+
+    #[test]
+    fn merge_register_does_not_age_active_real_session() {
+        let mut s = SessionStore::new();
+        s.seed_from_process(42, "C:/p".into(), Instant::now());
+
+        // "Состариваем" стаб на 5 с.
+        let base = Instant::now();
+        s.tick_reaper(base);
+        s.tick_reaper(base + std::time::Duration::from_secs(5));
+
+        // Реальная сессия только что зарегистрирована — у неё last_seen_ms = 0.
+        s.handle_report(
+            Report::Register {
+                session_file: "/a.jsonl".into(),
+                pid: 42,
+                cwd: "/p".into(),
+                session_name: None,
+                model: None,
+                thinking_level: None,
+            },
+            Instant::now(),
+        );
+        s.merge_register(42, Instant::now());
+
+        let snap = s.snapshot();
+        assert_eq!(snap.len(), 1);
+        // Не должны перенести возраст стаба в уже активную реальную сессию:
+        // real.last_seen_ms (0) меньше stub.last_seen_ms (5000).
+        assert_eq!(snap[0].last_seen_ms, 0);
     }
 }
