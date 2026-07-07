@@ -1,3 +1,16 @@
+mod cmdline {
+    pub fn is_pi_cmdline(cmd: &str) -> bool {
+        cmd.contains("pi-coding-agent")
+    }
+
+    pub fn parse_cmdline(data: &[u16]) -> String {
+        let s: Vec<u16> = data.iter().copied().take_while(|b| *b != 0).collect();
+        String::from_utf16_lossy(&s)
+    }
+}
+
+pub use cmdline::{is_pi_cmdline, parse_cmdline};
+
 #[cfg(target_os = "windows")]
 mod win {
     use std::sync::Arc;
@@ -14,20 +27,23 @@ mod win {
     };
     use windows::Wdk::System::Threading::{NtQueryInformationProcess, ProcessBasicInformation};
     use crate::store::SessionStore;
-
-    pub fn is_pi_cmdline(cmd: &str) -> bool {
-        cmd.contains("pi-coding-agent")
-    }
-
-    pub fn parse_cmdline(data: &[u16]) -> String {
-        let s: Vec<u16> = data.iter().copied().take_while(|b| *b != 0).collect();
-        String::from_utf16_lossy(&s)
-    }
+    use super::cmdline::{is_pi_cmdline, parse_cmdline};
 
     /// RAII wrapper that always closes the Windows handle on drop.
     struct ProcessHandle(HANDLE);
 
     impl Drop for ProcessHandle {
+        fn drop(&mut self) {
+            unsafe {
+                let _ = CloseHandle(self.0);
+            }
+        }
+    }
+
+    /// RAII wrapper for a toolhelp snapshot handle.
+    struct ToolhelpSnapshot(HANDLE);
+
+    impl Drop for ToolhelpSnapshot {
         fn drop(&mut self) {
             unsafe {
                 let _ = CloseHandle(self.0);
@@ -64,6 +80,9 @@ mod win {
     }
 
     fn process_cmdline(pid: u32) -> Option<String> {
+        // PEB / RTL_USER_PROCESS_PARAMETERS offsets below are for x64 Windows
+        // processes only. pi-tray-monitor is shipped as an x64 binary.
+
         let h = unsafe { OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, false, pid) }.ok()?;
         let h = ProcessHandle(h);
 
@@ -110,7 +129,7 @@ mod win {
         // UNICODE_STRING: Length (u16) at +0x70, MaximumLength (u16) at +0x72,
         // Buffer (*mut u16) at +0x78. Use MaximumLength for the read size.
         let cmdline_buf_ptr =
-            unsafe { *(proc_params_addr as *const usize).offset(0x70 / 8) as *const u16 };
+            unsafe { *(proc_params_addr as *const usize).offset(0x78 / 8) as *const u16 };
         let cmdline_max_len =
             unsafe { *(proc_params_addr as *const u16).offset(0x70 / 2 + 1) as usize };
 
@@ -129,10 +148,11 @@ mod win {
             let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
                 return;
             };
+            let snap = ToolhelpSnapshot(snap);
 
             let mut pe = PROCESSENTRY32W::default();
             pe.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
-            if Process32FirstW(snap, &mut pe).is_ok() {
+            if Process32FirstW(snap.0, &mut pe).is_ok() {
                 loop {
                     let pid = pe.th32ProcessID;
                     let exe = String::from_utf16_lossy(
@@ -151,18 +171,18 @@ mod win {
                             }
                         }
                     }
-                    if Process32NextW(snap, &mut pe).is_err() {
+                    if Process32NextW(snap.0, &mut pe).is_err() {
                         break;
                     }
                 }
             }
-            let _ = CloseHandle(snap);
+            // snap is closed automatically by ToolhelpSnapshot::drop.
         }
     }
 }
 
 #[cfg(target_os = "windows")]
-pub use win::{is_pi_cmdline, parse_cmdline, scan_and_seed};
+pub use win::scan_and_seed;
 
 #[cfg(not(target_os = "windows"))]
 mod stub {
@@ -171,20 +191,11 @@ mod stub {
     use tokio::sync::Mutex;
     use crate::store::SessionStore;
 
-    pub fn is_pi_cmdline(cmd: &str) -> bool {
-        cmd.contains("pi-coding-agent")
-    }
-
-    pub fn parse_cmdline(data: &[u16]) -> String {
-        let s: Vec<u16> = data.iter().copied().take_while(|b| *b != 0).collect();
-        String::from_utf16_lossy(&s)
-    }
-
     pub async fn scan_and_seed(_store: Arc<Mutex<SessionStore>>) {}
 }
 
 #[cfg(not(target_os = "windows"))]
-pub use stub::{is_pi_cmdline, parse_cmdline, scan_and_seed};
+pub use stub::scan_and_seed;
 
 #[cfg(test)]
 mod tests {
