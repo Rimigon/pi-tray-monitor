@@ -4,3 +4,4 @@ pub mod hub;
 pub mod stats;
 pub mod settings;
 pub mod toast;
+pub mod probe;
