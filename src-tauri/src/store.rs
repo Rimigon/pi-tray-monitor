@@ -207,6 +207,42 @@ impl SessionStore {
             priority: priority.into(),
         }
     }
+
+    pub fn seed_from_process(&mut self, pid: u32, cwd: String, _now: Instant) {
+        let key = format!("pid://{pid}");
+        if self.sessions.contains_key(&key) {
+            return;
+        }
+        let view = SessionView {
+            session_file: key,
+            pid,
+            cwd,
+            session_name: None,
+            model: None,
+            thinking_level: None,
+            status: "idle".into(),
+            detail: Some("обнаружен запущенный процесс".into()),
+            context_pct: None,
+            cost: None,
+            tokens_in: None,
+            tokens_out: None,
+            message_count: None,
+            turn_index: None,
+            last_seen_ms: 0,
+        };
+        self.sessions.insert(view.session_file.clone(), view);
+    }
+
+    pub fn merge_register(&mut self, pid: u32, _now: Instant) {
+        let stub_key = format!("pid://{pid}");
+        let Some(stub) = self.sessions.remove(&stub_key) else {
+            return;
+        };
+        // Найти реальную сессию с тем же PID (должна быть добавлена handle_report).
+        if let Some(real) = self.sessions.values_mut().find(|v| v.pid == pid && v.session_file != stub_key) {
+            real.last_seen_ms = stub.last_seen_ms;
+        }
+    }
 }
 
 #[cfg(test)]
@@ -310,5 +346,39 @@ mod tests {
         s.tick_reaper(base);
         s.tick_reaper(base + std::time::Duration::from_secs(8)); // < 10с
         assert_eq!(s.snapshot().len(), 1);
+    }
+
+    #[test]
+    fn seed_from_process_creates_stub_session() {
+        let mut s = SessionStore::new();
+        s.seed_from_process(1234, "C:/p".into(), Instant::now());
+        let snap = s.snapshot();
+        assert_eq!(snap.len(), 1);
+        assert_eq!(snap[0].session_file, "pid://1234");
+        assert_eq!(snap[0].status, "idle");
+        assert_eq!(snap[0].cwd, "C:/p");
+    }
+
+    #[test]
+    fn merge_register_replaces_stub_with_real() {
+        let mut s = SessionStore::new();
+        s.seed_from_process(42, "C:/p".into(), Instant::now());
+        s.handle_report(
+            Report::Register {
+                session_file: "/a.jsonl".into(),
+                pid: 42,
+                cwd: "/p".into(),
+                session_name: Some("x".into()),
+                model: Some("openai/gpt-4".into()),
+                thinking_level: None,
+            },
+            Instant::now(),
+        );
+        s.merge_register(42, Instant::now());
+        let snap = s.snapshot();
+        assert_eq!(snap.len(), 1);
+        assert_eq!(snap[0].session_file, "/a.jsonl");
+        assert_eq!(snap[0].session_name, Some("x".into()));
+        assert_eq!(snap[0].model, Some("openai/gpt-4".into()));
     }
 }
