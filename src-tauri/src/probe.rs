@@ -1,6 +1,9 @@
 mod cmdline {
     pub fn is_pi_cmdline(cmd: &str) -> bool {
-        cmd.contains("pi-coding-agent") && !cmd.contains("dist/cli.js")
+        // Modern pi-coding-agent always launches through dist/cli.js, so we
+        // must treat that entry point as a Pi session. Older dist/index.js
+        // still works as well.
+        cmd.contains("pi-coding-agent")
     }
 
     /// Decode a NUL-terminated UTF-16 slice read from another process.
@@ -276,14 +279,12 @@ mod tests {
     fn detects_pi_in_cmdline() {
         assert!(is_pi_cmdline(r#"node C:\Users\x\node_modules\@earendil-works\pi-coding-agent\dist\index.js"#));
         assert!(!is_pi_cmdline(r#"node C:\Users\x\node_modules\foo\index.js"#));
-        assert!(!is_pi_cmdline(
-            r#""C:\Program Files\nodejs\node.exe" C:\Users\nikit\AppData\Roaming\npm/node_modules/@earendil-works/pi-coding-agent/dist/cli.js"#
-        ));
     }
 
     #[test]
-    fn rejects_cli_mode_cmdline() {
-        assert!(!is_pi_cmdline(
+    fn accepts_cli_js_entry_point() {
+        // Current pi-coding-agent uses dist/cli.js as its only entry point.
+        assert!(is_pi_cmdline(
             r#""C:\Program Files\nodejs\node.exe" C:\Users\nikit\AppData\Roaming\npm/node_modules/@earendil-works/pi-coding-agent/dist/cli.js"#
         ));
         assert!(is_pi_cmdline(
