@@ -220,6 +220,42 @@ fn epoch_secs(ts: &str) -> Option<f64> {
     Some(days as f64 * 86400.0 + h as f64 * 3600.0 + mi as f64 * 60.0 + se as f64 + ms / 1000.0)
 }
 
+/// Накопитель для стоимости: присланная моделью + расчётная по прайсу.
+#[derive(Default, Clone)]
+struct CostAcc {
+    reported: f64,
+    calculated: f64,
+}
+
+fn price_for<'a>(model: &str, prices: &'a HashMap<String, crate::settings::ModelPrice>) -> Option<&'a crate::settings::ModelPrice> {
+    prices.get(model).or_else(|| model.split('/').nth(1).and_then(|id| prices.get(id)))
+}
+
+fn record_cost(acc: &mut CostAcc, usage: &Value, model: &str, prices: &HashMap<String, crate::settings::ModelPrice>) {
+    let cost = usage
+        .get("cost")
+        .and_then(|c| c.get("total"))
+        .and_then(|v| v.as_f64())
+        .unwrap_or(0.0);
+    if cost > 0.0 {
+        acc.reported += cost;
+        return;
+    }
+
+    let inp = usage.get("input").and_then(|v| v.as_u64()).unwrap_or(0) as f64;
+    let out = usage.get("output").and_then(|v| v.as_u64()).unwrap_or(0) as f64;
+    let cr = usage.get("cacheRead").and_then(|v| v.as_u64()).unwrap_or(0) as f64;
+    let cw = usage.get("cacheWrite").and_then(|v| v.as_u64()).unwrap_or(0) as f64;
+
+    if let Some(p) = price_for(model, prices) {
+        let calc = inp * p.input / 1_000_000.0
+            + out * p.output / 1_000_000.0
+            + cr * p.cache_read / 1_000_000.0
+            + cw * p.cache_write / 1_000_000.0;
+        acc.calculated += calc;
+    }
+}
+
 /// Накопитель для расчёта скорости (Ses = токены/длительность, Max = максимальная скорость хода).
 #[derive(Default, Clone)]
 struct SpeedAcc {
@@ -291,7 +327,7 @@ fn bump_max(cur: &mut Option<String>, ts: &str, is_max: bool) {
     }
 }
 
-pub fn scan() -> Stats {
+pub fn scan(show_cost: bool, prices: &HashMap<String, crate::settings::ModelPrice>) -> Stats {
     let mut s = Stats::default();
     let Some(base) = sessions_dir() else { return s };
 
@@ -325,6 +361,15 @@ pub fn scan() -> Stats {
     // Скорость: общий накопитель + по моделям.
     let mut g_speed = SpeedAcc::default();
     let mut model_speed: HashMap<String, SpeedAcc> = HashMap::new();
+
+    // Стоимость: накопители.
+    let mut model_costs: HashMap<String, CostAcc> = HashMap::new();
+    let mut day_costs: HashMap<String, CostAcc> = HashMap::new();
+    let mut hour_costs: [CostAcc; 24] = Default::default();
+    let mut session_costs: HashMap<String, CostAcc> = HashMap::new();
+    let mut model_dow_costs: HashMap<String, [CostAcc; 7]> = HashMap::new();
+    let mut model_month_costs: HashMap<String, [CostAcc; 12]> = HashMap::new();
+    let mut model_hour_costs: HashMap<String, [CostAcc; 24]> = HashMap::new();
 
     for f in &files {
         let txt = match std::fs::read_to_string(f) {
@@ -454,6 +499,24 @@ pub fn scan() -> Stats {
                                     models_in_session.insert(model.to_string());
                                 }
 
+                                // Стоимость: общая + по моделям/дням/часам/периодам.
+                                record_cost(
+                                    model_costs.entry(model.to_string()).or_default(),
+                                    u,
+                                    model,
+                                    prices,
+                                );
+                                record_cost(day_costs.entry(day_of(ts)).or_default(), u, model, prices);
+                                if let Some(h) = hour_of(ts) {
+                                    record_cost(&mut hour_costs[h as usize], u, model, prices);
+                                }
+                                record_cost(
+                                    session_costs.entry(row.file.clone()).or_default(),
+                                    u,
+                                    model,
+                                    prices,
+                                );
+
                                 // Расширенная агрегация по моделям.
                                 let sm = model_summary_map
                                     .entry(model.to_string())
@@ -483,12 +546,9 @@ pub fn scan() -> Stats {
                                 );
 
                                 if let Some(dow) = dow_of(ts) {
-                                    let arr = model_dow_map
-                                        .entry(model.to_string())
-                                        .or_default();
+                                    let arr = model_dow_map.entry(model.to_string()).or_default();
                                     let p = &mut arr[dow as usize];
-                                    p.period = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Суб"]
-                                        [dow as usize]
+                                    p.period = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Суб"][dow as usize]
                                         .to_string();
                                     p.messages += 1;
                                     p.turns += 1;
@@ -500,6 +560,14 @@ pub fn scan() -> Stats {
                                     model_dow_counts
                                         .entry(model.to_string())
                                         .or_default()[dow as usize] += 1;
+                                    record_cost(
+                                        &mut model_dow_costs
+                                            .entry(model.to_string())
+                                            .or_default()[dow as usize],
+                                        u,
+                                        model,
+                                        prices,
+                                    );
                                 }
 
                                 let mo = ts
@@ -508,9 +576,7 @@ pub fn scan() -> Stats {
                                     .unwrap_or(1)
                                     .saturating_sub(1) as usize;
                                 {
-                                    let arr = model_month_map
-                                        .entry(model.to_string())
-                                        .or_default();
+                                    let arr = model_month_map.entry(model.to_string()).or_default();
                                     let p = &mut arr[mo];
                                     p.period = [
                                         "Янв", "Фев", "Мар", "Апр", "Май", "Июн", "Июл", "Авг",
@@ -524,12 +590,18 @@ pub fn scan() -> Stats {
                                     p.output += out;
                                     p.cache_read += cr;
                                     p.cache_write += cw;
+                                    record_cost(
+                                        &mut model_month_costs
+                                            .entry(model.to_string())
+                                            .or_default()[mo],
+                                        u,
+                                        model,
+                                        prices,
+                                    );
                                 }
 
                                 if let Some(h) = hour_of(ts) {
-                                    let arr = model_hour_map
-                                        .entry(model.to_string())
-                                        .or_default();
+                                    let arr = model_hour_map.entry(model.to_string()).or_default();
                                     let c = &mut arr[h as usize];
                                     c.hour = h as u8;
                                     c.messages += 1;
@@ -537,6 +609,14 @@ pub fn scan() -> Stats {
                                     model_hour_counts
                                         .entry(model.to_string())
                                         .or_default()[h as usize] += 1;
+                                    record_cost(
+                                        &mut model_hour_costs
+                                            .entry(model.to_string())
+                                            .or_default()[h as usize],
+                                        u,
+                                        model,
+                                        prices,
+                                    );
                                 }
 
                                 let d = day_of(ts);
@@ -604,6 +684,10 @@ pub fn scan() -> Stats {
                 .to_string();
         }
         *project_map.entry(row.cwd.clone()).or_insert(0) += row.messages;
+        if let Some(acc) = session_costs.get(&row.file) {
+            row.cost = acc.reported;
+            row.calculated_cost = acc.calculated;
+        }
         row.ses_tps = sess_speed.ses_tps();
         row.max_tps = sess_speed.max_tps();
         session_rows.push(row);
@@ -611,10 +695,13 @@ pub fn scan() -> Stats {
 
     // today — последний день с активностью (ближайший к «сейчас»).
     if let Some(td) = active_days.last().cloned() {
-        if let Some(dp) = day_map.get(&td) {
+        if let Some(dp) = day_map.get_mut(&td) {
             s.today_messages = dp.messages;
             s.today_turns = dp.turns;
             s.today_tokens = dp.tokens;
+            if let Some(acc) = day_costs.get(&td) {
+                s.today_cost = acc.reported + acc.calculated;
+            }
         }
         s.today_sessions = session_rows
             .iter()
@@ -624,6 +711,11 @@ pub fn scan() -> Stats {
 
     s.days = {
         let mut v: Vec<DayPoint> = day_map.into_values().collect();
+        for dp in v.iter_mut() {
+            if let Some(acc) = day_costs.get(&dp.day) {
+                dp.cost = acc.reported + acc.calculated;
+            }
+        }
         v.sort_by(|a, b| a.day.cmp(&b.day));
         v
     };
@@ -638,6 +730,10 @@ pub fn scan() -> Stats {
                 mr.ses_tps = ms.ses_tps();
                 mr.max_tps = ms.max_tps();
             }
+            if let Some(acc) = model_costs.get(&mr.model) {
+                mr.cost = acc.reported;
+                mr.calculated_cost = acc.calculated;
+            }
         }
         m.sort_by(|a, b| b.tokens.cmp(&a.tokens));
         m
@@ -650,6 +746,10 @@ pub fn scan() -> Stats {
             if let Some(ms) = model_speed.get(&sm.model) {
                 sm.ses_tps = ms.ses_tps();
                 sm.max_tps = ms.max_tps();
+            }
+            if let Some(acc) = model_costs.get(&sm.model) {
+                sm.cost = acc.reported;
+                sm.calculated_cost = acc.calculated;
             }
             if sm.tokens > 0 {
                 sm.pct_input = ((sm.input as f64 / sm.tokens as f64) * 100.0) as u8;
@@ -672,6 +772,11 @@ pub fn scan() -> Stats {
         .map(|(k, mut v)| {
             v.iter_mut().enumerate().for_each(|(i, p)| {
                 if p.period.is_empty() { p.period = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Суб"][i].to_string(); }
+                if let Some(arr) = model_dow_costs.get(&k) {
+                    let acc = &arr[i];
+                    p.cost = acc.reported;
+                    p.calculated_cost = acc.calculated;
+                }
             });
             (k, v.to_vec())
         })
@@ -680,6 +785,11 @@ pub fn scan() -> Stats {
         .map(|(k, mut v)| {
             v.iter_mut().enumerate().for_each(|(i, p)| {
                 if p.period.is_empty() { p.period = ["Янв", "Фев", "Мар", "Апр", "Май", "Июн", "Июл", "Авг", "Сен", "Окт", "Ноя", "Дек"][i].to_string(); }
+                if let Some(arr) = model_month_costs.get(&k) {
+                    let acc = &arr[i];
+                    p.cost = acc.reported;
+                    p.calculated_cost = acc.calculated;
+                }
             });
             (k, v.to_vec())
         })
@@ -688,6 +798,9 @@ pub fn scan() -> Stats {
         .map(|(k, mut v)| {
             v.iter_mut().enumerate().for_each(|(i, c)| {
                 if c.hour == 0 && c.tokens == 0 && c.messages == 0 { c.hour = i as u8; }
+                if let Some(arr) = model_hour_costs.get(&k) {
+                    c.cost = arr[i].reported + arr[i].calculated;
+                }
             });
             (k, v.to_vec())
         })
@@ -714,6 +827,7 @@ pub fn scan() -> Stats {
         }).collect()
     };
 
+    s.total_cost = model_costs.values().map(|acc| acc.reported + acc.calculated).sum();
     s.speed_ses = g_speed.ses_tps();
     s.speed_max = g_speed.max_tps();
     s.favorite_model = s.models.first().map(|m| m.model.clone());
