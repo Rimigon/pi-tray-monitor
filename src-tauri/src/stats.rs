@@ -327,7 +327,7 @@ fn bump_max(cur: &mut Option<String>, ts: &str, is_max: bool) {
     }
 }
 
-pub fn scan(show_cost: bool, prices: &HashMap<String, crate::settings::ModelPrice>) -> Stats {
+pub fn scan(_show_cost: bool, prices: &HashMap<String, crate::settings::ModelPrice>) -> Stats {
     let mut s = Stats::default();
     let Some(base) = sessions_dir() else { return s };
 

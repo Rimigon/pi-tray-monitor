@@ -18,6 +18,7 @@ pub struct HubState {
     pub tx: broadcast::Sender<String>, // полный snapshot
     pub stats: Arc<Mutex<Option<Stats>>>,
     pub stats_at: Arc<Mutex<Instant>>,
+    pub settings: Arc<Mutex<crate::settings::Settings>>,
 }
 
 const STATS_TTL_SECS: u64 = 300;
@@ -75,7 +76,11 @@ async fn get_stats(State(st): State<HubState>) -> impl IntoResponse {
         }
     }
     // Пересчёт в блокирующем пуле (парсинг ~сотен JSONL).
-    let stats = tokio::task::spawn_blocking(crate::stats::scan)
+    let (show_cost, prices) = {
+        let settings = st.settings.lock().await;
+        (settings.show_cost, settings.model_prices.clone())
+    };
+    let stats = tokio::task::spawn_blocking(move || crate::stats::scan(show_cost, &prices))
         .await
         .unwrap_or_default();
     {
@@ -121,6 +126,7 @@ mod tests {
             tx,
             stats: Arc::new(Mutex::new(None)),
             stats_at: Arc::new(Mutex::new(Instant::now())),
+            settings: Arc::new(Mutex::new(crate::settings::Settings::default())),
         }
     }
 
