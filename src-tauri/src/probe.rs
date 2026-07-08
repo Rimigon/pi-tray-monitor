@@ -1,6 +1,6 @@
 mod cmdline {
     pub fn is_pi_cmdline(cmd: &str) -> bool {
-        cmd.contains("pi-coding-agent")
+        cmd.contains("pi-coding-agent") && !cmd.contains("dist/cli.js")
     }
 
     /// Decode a NUL-terminated UTF-16 slice read from another process.
@@ -276,6 +276,19 @@ mod tests {
     fn detects_pi_in_cmdline() {
         assert!(is_pi_cmdline(r#"node C:\Users\x\node_modules\@earendil-works\pi-coding-agent\dist\index.js"#));
         assert!(!is_pi_cmdline(r#"node C:\Users\x\node_modules\foo\index.js"#));
+        assert!(!is_pi_cmdline(
+            r#""C:\Program Files\nodejs\node.exe" C:\Users\nikit\AppData\Roaming\npm/node_modules/@earendil-works/pi-coding-agent/dist/cli.js"#
+        ));
+    }
+
+    #[test]
+    fn rejects_cli_mode_cmdline() {
+        assert!(!is_pi_cmdline(
+            r#""C:\Program Files\nodejs\node.exe" C:\Users\nikit\AppData\Roaming\npm/node_modules/@earendil-works/pi-coding-agent/dist/cli.js"#
+        ));
+        assert!(is_pi_cmdline(
+            r#"node C:\Users\nikit\AppData\Roaming\npm\node_modules\@earendil-works\pi-coding-agent\dist\index.js"#
+        ));
     }
 
     #[test]
