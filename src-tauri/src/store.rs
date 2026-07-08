@@ -220,6 +220,16 @@ impl SessionStore {
         if self.sessions.contains_key(&key) {
             return;
         }
+        // Если для этого PID уже есть реальная сессия (зарегистрированная
+        // расширением), не создаём стаб: merge_register удалила стаб ранее,
+        // а периодический сканер иначе будет бесконечно создавать дубли.
+        if self
+            .sessions
+            .values()
+            .any(|v| v.pid == pid && !v.session_file.starts_with("pid://"))
+        {
+            return;
+        }
         let view = SessionView {
             session_file: key,
             pid,
@@ -540,6 +550,38 @@ mod tests {
         // Сразу после touch сессия не должна быть удалена, даже если reaper
         // сработает с тем же Instant (last_seen_ms = 0).
         s.tick_reaper(base + std::time::Duration::from_secs(15));
+        let snap = s.snapshot();
+        assert_eq!(snap.len(), 1);
+        assert_eq!(snap[0].session_file, "/a.jsonl");
+    }
+
+    #[test]
+    fn seed_from_process_does_not_duplicate_real_session() {
+        let mut s = SessionStore::new();
+        // 1. Периодический сканер находит запущенный pi-процесс.
+        s.seed_from_process(42, "C:/p".into(), Instant::now());
+        assert_eq!(s.snapshot().len(), 1);
+        assert_eq!(s.snapshot()[0].session_file, "pid://42");
+
+        // 2. Расширение регистрирует реальную сессию с тем же PID;
+        //    merge_register убирает стаб.
+        s.handle_report(
+            Report::Register {
+                session_file: "/a.jsonl".into(),
+                pid: 42,
+                cwd: "/p".into(),
+                session_name: Some("x".into()),
+                model: None,
+                thinking_level: None,
+            },
+            Instant::now(),
+        );
+        s.merge_register(42, Instant::now());
+        assert_eq!(s.snapshot().len(), 1);
+        assert_eq!(s.snapshot()[0].session_file, "/a.jsonl");
+
+        // 3. Сканер снова видит тот же процесс — не должен создать дубль.
+        s.seed_from_process(42, "C:/p".into(), Instant::now());
         let snap = s.snapshot();
         assert_eq!(snap.len(), 1);
         assert_eq!(snap[0].session_file, "/a.jsonl");
