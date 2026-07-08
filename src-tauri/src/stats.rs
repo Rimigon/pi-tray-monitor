@@ -954,4 +954,52 @@ mod tests {
         let ts2 = "2026-06-07T00:00:00Z"; // воскресенье
         assert_eq!(dow_of(ts2), Some(0));
     }
+
+    #[test]
+    fn record_cost_prefers_reported_cost() {
+        let mut acc = CostAcc::default();
+        let usage = serde_json::json!({
+            "input": 1000000u64,
+            "output": 1000000u64,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "cost": { "total": 12.5 }
+        });
+        let prices = crate::settings::default_model_prices();
+        record_cost(&mut acc, &usage, "openai/gpt-4o", &prices);
+        assert!((acc.reported - 12.5).abs() < 0.001);
+        assert_eq!(acc.calculated, 0.0);
+    }
+
+    #[test]
+    fn record_cost_falls_back_to_calculated() {
+        let mut acc = CostAcc::default();
+        let usage = serde_json::json!({
+            "input": 1000000u64,
+            "output": 1000000u64,
+            "cacheRead": 0,
+            "cacheWrite": 0
+        });
+        let mut prices = HashMap::new();
+        prices.insert(
+            "openai/gpt-4o".into(),
+            crate::settings::ModelPrice {
+                input: 2.5,
+                output: 10.0,
+                cache_read: 0.0,
+                cache_write: 0.0,
+            },
+        );
+        record_cost(&mut acc, &usage, "openai/gpt-4o", &prices);
+        assert_eq!(acc.reported, 0.0);
+        assert!((acc.calculated - 12.5).abs() < 0.001);
+    }
+
+    #[test]
+    fn price_for_falls_back_to_model_id() {
+        let mut prices = HashMap::new();
+        prices.insert("gpt-4o".into(), crate::settings::ModelPrice::default());
+        assert!(price_for("openai/gpt-4o", &prices).is_some());
+        assert!(price_for("unknown/weird", &prices).is_none());
+    }
 }
