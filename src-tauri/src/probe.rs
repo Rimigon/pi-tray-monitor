@@ -88,10 +88,17 @@ mod win {
         }
     }
 
+    /// Reads the command line of another process by reading its
+    /// `RTL_USER_PROCESS_PARAMETERS` header from the *target* process.
+    ///
+    /// The UNICODE_STRING pointer stored in the PEB refers to memory in the
+    /// target process's address space, so dereferencing it directly in our own
+    /// process is undefined and produced garbage on some systems. Instead we use
+    /// `ReadProcessMemory` to copy the parameter-block header, then read the
+    /// command-line buffer (again from the target process) using the header's
+    /// `MaximumLength` and `Buffer` fields. This keeps process discovery reliable
+    /// without relying on cross-process pointer dereferences.
     fn process_cmdline(pid: u32) -> Option<String> {
-        // PEB / RTL_USER_PROCESS_PARAMETERS offsets below are for x64 Windows
-        // processes only. pi-tray-monitor is shipped as an x64 binary.
-
         let h = unsafe { OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, false, pid) }.ok()?;
         let h = ProcessHandle(h);
 
@@ -117,7 +124,7 @@ mod win {
 
         let mut peb = [0u8; 0x100];
         let mut read = 0usize;
-        unsafe {
+        let r = unsafe {
             ReadProcessMemory(
                 h.0,
                 peb_addr as *const _,
@@ -125,22 +132,48 @@ mod win {
                 peb.len(),
                 Some(&mut read as *mut usize),
             )
+        };
+        if r.is_err() {
+            return None;
         }
-        .ok()?;
 
         // PEB offsets (x64): ProcessParameters pointer at +0x20.
-        // RTL_USER_PROCESS_PARAMETERS offsets: CommandLine UNICODE_STRING at +0x70.
         let proc_params_addr = unsafe { *(peb.as_ptr().offset(0x20) as *const usize) };
         if proc_params_addr == 0 {
             return None;
         }
 
-        // UNICODE_STRING: Length (u16) at +0x70, MaximumLength (u16) at +0x72,
-        // Buffer (*mut u16) at +0x78. Use MaximumLength for the read size.
-        let cmdline_buf_ptr =
-            unsafe { *(proc_params_addr as *const usize).offset(0x78 / 8) as *const u16 };
+        // Read the RTL_USER_PROCESS_PARAMETERS header from the *target* process.
+        // CommandLine UNICODE_STRING is at offset 0x70:
+        //   +0x70 Length (u16)
+        //   +0x72 MaximumLength (u16)
+        //   +0x78 Buffer (*u16)
+        let mut params = [0u8; 0x80];
+        let mut read = 0usize;
+        let r = unsafe {
+            ReadProcessMemory(
+                h.0,
+                proc_params_addr as *const _,
+                params.as_mut_ptr() as *mut _,
+                params.len(),
+                Some(&mut read as *mut usize),
+            )
+        };
+        if r.is_err() {
+            return None;
+        }
+        if read < 0x80 {
+            return None;
+        }
+
         let cmdline_max_len =
-            unsafe { *(proc_params_addr as *const u16).offset(0x70 / 2 + 1) as usize };
+            unsafe { *(params.as_ptr().offset(0x72) as *const u16) as usize };
+        let cmdline_buf_ptr =
+            unsafe { *(params.as_ptr().offset(0x78) as *const usize) as *const u16 };
+
+        if cmdline_buf_ptr.is_null() || cmdline_max_len == 0 {
+            return None;
+        }
 
         let data = read_process_memory_u16_slice(h.0, cmdline_buf_ptr, cmdline_max_len / 2 + 1)?;
         Some(parse_cmdline(&data))
@@ -194,7 +227,28 @@ mod win {
 
         let mut s = store.lock().await;
         for (pid, cwd, now) in discovered {
+            s.touch_pid(pid);
             s.seed_from_process(pid, cwd, now);
+        }
+    }
+
+    #[cfg(test)]
+    mod win_tests {
+        use super::*;
+
+        #[test]
+        fn process_cmdline_reads_self() {
+            let cmd = process_cmdline(std::process::id()).unwrap();
+            let stem = std::env::current_exe()
+                .unwrap()
+                .file_stem()
+                .unwrap()
+                .to_string_lossy()
+                .to_lowercase();
+            assert!(
+                cmd.to_lowercase().contains(&stem),
+                "expected command line to contain test binary stem {stem}, got: {cmd}"
+            );
         }
     }
 }

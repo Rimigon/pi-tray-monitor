@@ -258,6 +258,27 @@ impl SessionStore {
             }
         }
     }
+
+    /// Сканер обнаружил запущенный процесс pi с указанным PID.
+    /// Сбрасываем возраст всех реальных сессий с этим PID, если они есть;
+    /// иначе сбрасываем возраст всех стабов с этим PID, чтобы они не были
+    /// удалёны, пока процесс жив.
+    pub fn touch_pid(&mut self, pid: u32) {
+        let mut found_real = false;
+        for v in self.sessions.values_mut() {
+            if v.pid == pid && !v.session_file.starts_with("pid://") {
+                v.last_seen_ms = 0;
+                found_real = true;
+            }
+        }
+        if !found_real {
+            for v in self.sessions.values_mut() {
+                if v.pid == pid && v.session_file.starts_with("pid://") {
+                    v.last_seen_ms = 0;
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -448,5 +469,79 @@ mod tests {
         // Не должны перенести возраст стаба в уже активную реальную сессию:
         // real.last_seen_ms (0) меньше stub.last_seen_ms (5000).
         assert_eq!(snap[0].last_seen_ms, 0);
+    }
+
+    #[test]
+    fn touch_pid_resets_last_seen_ms_for_real_session() {
+        let mut s = SessionStore::new();
+        s.handle_report(
+            Report::Register {
+                session_file: "/a.jsonl".into(),
+                pid: 42,
+                cwd: "/p".into(),
+                session_name: None,
+                model: None,
+                thinking_level: None,
+            },
+            Instant::now(),
+        );
+
+        // Состариваем реальную сессию на 5 с.
+        let base = Instant::now();
+        s.tick_reaper(base);
+        s.tick_reaper(base + std::time::Duration::from_secs(5));
+        assert_eq!(s.snapshot()[0].last_seen_ms, 5000);
+
+        // Сканер обнаружил тот же PID — сбрасываем возраст.
+        s.touch_pid(42);
+        assert_eq!(s.snapshot()[0].last_seen_ms, 0);
+    }
+
+    #[test]
+    fn touch_pid_resets_stub_last_seen_ms() {
+        let mut s = SessionStore::new();
+        s.seed_from_process(1234, "C:/p".into(), Instant::now());
+
+        // Состариваем стаб на 30 с.
+        let base = Instant::now();
+        s.tick_reaper(base);
+        s.tick_reaper(base + std::time::Duration::from_secs(30));
+        assert_eq!(s.snapshot()[0].last_seen_ms, 30000);
+
+        // Сканер снова видит процесс — стаб тоже должен остаться живым.
+        s.touch_pid(1234);
+        assert_eq!(s.snapshot()[0].last_seen_ms, 0);
+    }
+
+    #[test]
+    fn touch_pid_keeps_real_session_alive_across_reaper() {
+        let mut s = SessionStore::new();
+        s.handle_report(
+            Report::Register {
+                session_file: "/a.jsonl".into(),
+                pid: 42,
+                cwd: "/p".into(),
+                session_name: None,
+                model: None,
+                thinking_level: None,
+            },
+            Instant::now(),
+        );
+
+        let base = Instant::now();
+        s.tick_reaper(base);
+        // Реальная сессия без heartbeat "доживает" последние секунды.
+        s.tick_reaper(base + std::time::Duration::from_secs(9));
+        assert_eq!(s.snapshot().len(), 1);
+
+        // Сканер подтверждает, что процесс всё ещё запущен.
+        s.touch_pid(42);
+
+        // Сразу после touch сессия не должна быть удалена, даже если reaper
+        // сработает с тем же Instant (last_seen_ms = 0).
+        s.tick_reaper(base + std::time::Duration::from_secs(15));
+        let snap = s.snapshot();
+        assert_eq!(snap.len(), 1);
+        assert_eq!(snap[0].session_file, "/a.jsonl");
     }
 }
