@@ -73,10 +73,19 @@ async fn get_settings(state: tauri::State<'_, AppState>) -> Result<settings::Set
 async fn set_settings(
     notifications: bool,
     sound: bool,
+    show_cost: bool,
+    currency_symbol: String,
+    model_prices: std::collections::HashMap<String, crate::settings::ModelPrice>,
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
 ) -> Result<settings::Settings, String> {
-    let new = settings::Settings { notifications, sound };
+    let new = settings::Settings {
+        notifications,
+        sound,
+        show_cost,
+        currency_symbol,
+        model_prices,
+    };
     {
         let mut guard = state.settings.0.lock().await;
         *guard = new.clone();
@@ -95,11 +104,13 @@ fn main() {
         .setup(|app| {
             let store = Arc::new(Mutex::new(SessionStore::new()));
             let (tx, _rx) = broadcast::channel::<String>(64);
+            let settings_state = settings::SettingsState::new(settings::load());
             let hub_state = hub::HubState {
                 store: store.clone(),
                 tx: tx.clone(),
                 stats: Arc::new(Mutex::new(None)),
                 stats_at: Arc::new(Mutex::new(std::time::Instant::now())),
+                settings: settings_state.0.clone(),
             };
             // Periodic scan for already-running pi processes
             {
@@ -118,7 +129,6 @@ fn main() {
                     crate::toast::toast("Pi в трее", "Порт 48217 занят — мониторинг отключён");
                 }
             });
-            let settings_state = settings::SettingsState::new(settings::load());
             // reaper + tray refresh + transition toast (working->idle)
             {
                 let apph = app.handle().clone();
