@@ -21,6 +21,7 @@ pub struct DayPoint {
     pub messages: u64,
     pub turns: u64,
     pub tokens: u64,
+    pub cost: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -33,6 +34,8 @@ pub struct ModelRow {
     pub input: u64,
     pub ses_tps: f64,
     pub max_tps: f64,
+    pub cost: f64,
+    pub calculated_cost: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -48,6 +51,8 @@ pub struct SessionRow {
     pub last: String,
     pub ses_tps: f64,
     pub max_tps: f64,
+    pub cost: f64,
+    pub calculated_cost: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -72,6 +77,8 @@ pub struct ModelSummary {
     pub pct_input: u8,
     pub pct_output: u8,
     pub pct_cache: u8,
+    pub cost: f64,
+    pub calculated_cost: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -85,6 +92,8 @@ pub struct ModelPeriodRow {
     pub output: u64,
     pub cache_read: u64,
     pub cache_write: u64,
+    pub cost: f64,
+    pub calculated_cost: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -92,6 +101,7 @@ pub struct ModelHourCell {
     pub hour: u8,
     pub tokens: u64,
     pub messages: u64,
+    pub cost: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -106,6 +116,8 @@ pub struct Stats {
     pub messages: u64,
     pub turns: u64,
     pub tokens: Tokens,
+    pub total_cost: f64,
+    pub today_cost: f64,
     pub today_tokens: u64,
     pub today_messages: u64,
     pub today_turns: u64,
