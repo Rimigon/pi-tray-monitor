@@ -15,12 +15,17 @@ pub struct Tokens {
     pub total: u64,
 }
 
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
+}
+
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct DayPoint {
     pub day: String,
     pub messages: u64,
     pub turns: u64,
     pub tokens: u64,
+    #[serde(skip_serializing_if = "is_zero")]
     pub cost: f64,
 }
 
@@ -34,7 +39,9 @@ pub struct ModelRow {
     pub input: u64,
     pub ses_tps: f64,
     pub max_tps: f64,
+    #[serde(skip_serializing_if = "is_zero")]
     pub cost: f64,
+    #[serde(skip_serializing_if = "is_zero")]
     pub calculated_cost: f64,
 }
 
@@ -51,7 +58,9 @@ pub struct SessionRow {
     pub last: String,
     pub ses_tps: f64,
     pub max_tps: f64,
+    #[serde(skip_serializing_if = "is_zero")]
     pub cost: f64,
+    #[serde(skip_serializing_if = "is_zero")]
     pub calculated_cost: f64,
 }
 
@@ -77,7 +86,9 @@ pub struct ModelSummary {
     pub pct_input: u8,
     pub pct_output: u8,
     pub pct_cache: u8,
+    #[serde(skip_serializing_if = "is_zero")]
     pub cost: f64,
+    #[serde(skip_serializing_if = "is_zero")]
     pub calculated_cost: f64,
 }
 
@@ -92,7 +103,9 @@ pub struct ModelPeriodRow {
     pub output: u64,
     pub cache_read: u64,
     pub cache_write: u64,
+    #[serde(skip_serializing_if = "is_zero")]
     pub cost: f64,
+    #[serde(skip_serializing_if = "is_zero")]
     pub calculated_cost: f64,
 }
 
@@ -101,6 +114,7 @@ pub struct ModelHourCell {
     pub hour: u8,
     pub tokens: u64,
     pub messages: u64,
+    #[serde(skip_serializing_if = "is_zero")]
     pub cost: f64,
 }
 
@@ -116,7 +130,9 @@ pub struct Stats {
     pub messages: u64,
     pub turns: u64,
     pub tokens: Tokens,
+    #[serde(skip_serializing_if = "is_zero")]
     pub total_cost: f64,
+    #[serde(skip_serializing_if = "is_zero")]
     pub today_cost: f64,
     pub today_tokens: u64,
     pub today_messages: u64,
