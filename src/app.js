@@ -107,7 +107,7 @@ function renderRows() {
         <td class="c-model">${esc(model)}</td>
         <td class="c-now now">${esc(s.detail || "—")}</td>
         <td class="c-ctx">${ctxHtml}</td>
-        <td class="c-cost">${s.cost == null ? "—" : "$" + s.cost.toFixed(3)}</td>
+        <td class="c-cost">${s.cost == null ? "—" : (s.currency_symbol || "$") + s.cost.toFixed(3)}</td>
         <td class="c-pid">${s.pid}</td>
       </tr>`;
 		})
@@ -192,6 +192,10 @@ ws();
 const tauriInvokeSettings = window.__TAURI__?.core?.invoke || window.__TAURI__?.invoke;
 const setNotifications = document.getElementById("set-notifications");
 const setSound = document.getElementById("set-sound");
+const setShowCost = document.getElementById("set-show-cost");
+const setCurrency = document.getElementById("set-currency");
+const setPrices = document.getElementById("set-prices");
+const pricesError = document.getElementById("prices-error");
 let applyingSettings = false;
 
 async function loadSettings() {
@@ -201,16 +205,40 @@ async function loadSettings() {
 		applyingSettings = true;
 		setNotifications.checked = !!s.notifications;
 		setSound.checked = !!s.sound;
+		setShowCost.checked = !!s.show_cost;
+		setCurrency.value = s.currency_symbol || "$";
+		setPrices.value = JSON.stringify(s.model_prices || {}, null, 2);
+		pricesError.hidden = true;
 		applyingSettings = false;
+		updateCostColumn();
 	} catch (e) {
 		console.error("get_settings failed", e);
 	}
 }
 
-async function pushSettings(notifications, sound) {
+function updateCostColumn() {
+	const show = setShowCost?.checked;
+	document.body.classList.toggle("show-cost", show);
+}
+
+async function pushSettings() {
 	if (!tauriInvokeSettings) return;
+	let modelPrices;
 	try {
-		await tauriInvokeSettings("set_settings", { notifications, sound });
+		modelPrices = JSON.parse(setPrices.value);
+		pricesError.hidden = true;
+	} catch {
+		pricesError.hidden = false;
+		return;
+	}
+	try {
+		await tauriInvokeSettings("set_settings", {
+			notifications: setNotifications.checked,
+			sound: setSound.checked,
+			show_cost: setShowCost.checked,
+			currency_symbol: setCurrency.value || "$",
+			model_prices: modelPrices,
+		});
 	} catch (e) {
 		console.error("set_settings failed", e);
 	}
@@ -218,11 +246,23 @@ async function pushSettings(notifications, sound) {
 
 setNotifications?.addEventListener("change", () => {
 	if (applyingSettings) return;
-	pushSettings(setNotifications.checked, setSound.checked);
+	pushSettings();
 });
 setSound?.addEventListener("change", () => {
 	if (applyingSettings) return;
-	pushSettings(setNotifications.checked, setSound.checked);
+	pushSettings();
+});
+setShowCost?.addEventListener("change", () => {
+	if (applyingSettings) return;
+	pushSettings().then(() => updateCostColumn());
+});
+setCurrency?.addEventListener("change", () => {
+	if (applyingSettings) return;
+	pushSettings();
+});
+setPrices?.addEventListener("input", () => {
+	if (applyingSettings) return;
+	pushSettings();
 });
 
 // Синхронизация при переключении из меню трея.
@@ -232,6 +272,11 @@ if (window.__TAURI__?.event?.listen) {
 		applyingSettings = true;
 		if (setNotifications) setNotifications.checked = !!s.notifications;
 		if (setSound) setSound.checked = !!s.sound;
+		if (setShowCost) setShowCost.checked = !!s.show_cost;
+		if (setCurrency) setCurrency.value = s.currency_symbol || "$";
+		if (setPrices) setPrices.value = JSON.stringify(s.model_prices || {}, null, 2);
+		if (pricesError) pricesError.hidden = true;
 		applyingSettings = false;
+		updateCostColumn();
 	});
 }

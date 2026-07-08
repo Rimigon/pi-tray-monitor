@@ -380,6 +380,50 @@ code {
 	font-size: 12.5px;
 }
 
+.opt.col {
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 6px;
+}
+
+.currency-input {
+	width: 60px;
+	padding: 5px 8px;
+	border: 1px solid var(--border);
+	border-radius: 6px;
+	background: var(--surface);
+	color: var(--text);
+	font: inherit;
+}
+
+.prices-json {
+	width: 100%;
+	min-height: 160px;
+	padding: 8px 10px;
+	border: 1px solid var(--border);
+	border-radius: 8px;
+	background: var(--surface);
+	color: var(--text);
+	font: 12px / 1.4 "Cascadia Code", "Consolas", ui-monospace, monospace;
+	resize: vertical;
+}
+
+.prices-json:focus,
+.currency-input:focus {
+	outline: none;
+	border-color: var(--working);
+	box-shadow: 0 0 0 3px rgba(43, 108, 176, 0.12);
+}
+
+.opt-sub.error {
+	color: var(--error);
+}
+
+body:not(.show-cost) .c-cost,
+body:not(.show-cost) th.c-cost {
+	display: none;
+}
+
 /* Скроллбар */
 ::-webkit-scrollbar {
 	width: 10px;

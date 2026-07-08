@@ -101,6 +101,30 @@
             доступны в меню трея.
           </p>
         </section>
+        <section class="card pad">
+          <h2 class="card-h">Стоимость сессий</h2>
+          <label class="opt">
+            <input id="set-show-cost" type="checkbox" />
+            <span>Показывать стоимость сессий и статистику по ценам</span>
+          </label>
+          <label class="opt">
+            <span>Символ валюты</span>
+            <input id="set-currency" type="text" maxlength="4" class="currency-input" />
+          </label>
+          <label class="opt col">
+            <span>
+              Прайс-лист моделей (цена за 1 млн токенов, JSON)
+            </span>
+            <textarea id="set-prices" class="prices-json" rows="10"></textarea>
+          </label>
+          <p id="prices-error" class="opt-sub error" hidden>
+            Некорректный JSON
+          </p>
+          <p class="opt-sub">
+            Цены используются для расчёта стоимости, когда приложение не
+            получает cost от модели.
+          </p>
+        </section>
       </section>
     </div>
     <script src="app.js"></script>
