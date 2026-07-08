@@ -26,6 +26,13 @@ function fmtNum(n) {
 	if (n >= 1e3) return (n / 1e3).toFixed(1) + "k";
 	return String(n);
 }
+function fmtCost(n) {
+	const symbol = window.costSettings?.currency_symbol || "$";
+	return symbol + Number(n || 0).toFixed(3);
+}
+function showCostStats() {
+	return window.costSettings?.show_cost === true;
+}
 function fmtDate(iso) {
 	if (!iso) return "—";
 	return iso.slice(0, 10);
@@ -143,7 +150,6 @@ function heatmap(dayMap, endDay) {
 
 function renderStats(s) {
 	lastStatsData = s;
-	const body = document.getElementById("stats-body");
 	const content = document.getElementById("stats-content");
 	const bar = document.getElementById("stats-period-bar");
 	if (!s) return;
@@ -179,7 +185,16 @@ function renderOverview(s) {
 	const hourVals = (s.hour_counts || []).map((v) => ({ value: v }));
 
 	const el = document.createElement("div");
+	const costCards = showCostStats()
+		? `
+    <div class="stat-cards">
+      <div class="scard big"><div class="scard-num">${fmtCost(s.total_cost)}</div><div class="scard-lbl">стоимость всего</div></div>
+      <div class="scard today"><div class="scard-num">${fmtCost(s.today_cost)}</div><div class="scard-lbl">стоимость сегодня</div></div>
+    </div>
+  `
+		: "";
 	el.innerHTML = `
+    ${costCards}
     <div class="stat-cards">
       <div class="scard big"><div class="scard-num">${fmtNum(s.tokens.total)}</div><div class="scard-lbl">токенов всего</div></div>
       <div class="scard"><div class="scard-num">${fmtNum(s.messages)}</div><div class="scard-lbl">сообщений</div></div>
@@ -283,6 +298,7 @@ function renderModelSection(period, s) {
 }
 
 function renderModelAllTable(summaries) {
+	const showCost = showCostStats();
 	const rows = summaries
 		.map(
 			(m) => `<tr>
@@ -291,6 +307,7 @@ function renderModelAllTable(summaries) {
         <td class="num">${fmtNum(m.messages)}</td>
         <td class="num">${fmtNum(m.turns)}</td>
         <td class="num">${fmtNum(m.tokens)}</td>
+        ${showCost ? `<td class="num">${fmtCost(m.cost + m.calculated_cost)}</td>` : ""}
         <td class="num">${fmtNum(m.input)}</td>
         <td class="num">${fmtNum(m.output)}</td>
         <td class="num">${fmtNum(m.cache_read + m.cache_write)}</td>
@@ -305,9 +322,11 @@ function renderModelAllTable(summaries) {
       </tr>`,
 		)
 		.join("");
+	const th = showCost ? "<th>Стоимость</th>" : "";
+	const colspan = showCost ? 17 : 16;
 	return `<table class="mtable mperiod-table">
-    <thead><tr><th>Модель</th><th>Сессий</th><th>Сообщ.</th><th>Ходов</th><th>Токенов</th><th>In</th><th>Out</th><th>Cache</th><th>ср./ход</th><th>ср./сесс.</th><th>Ses</th><th>Max</th><th>День</th><th>Час</th><th>Первый</th><th>Последний</th></tr></thead>
-    <tbody>${rows || '<tr><td colspan="16">—</td></tr>'}</tbody>
+    <thead><tr><th>Модель</th><th>Сессий</th><th>Сообщ.</th><th>Ходов</th><th>Токенов</th>${th}<th>In</th><th>Out</th><th>Cache</th><th>ср./ход</th><th>ср./сесс.</th><th>Ses</th><th>Max</th><th>День</th><th>Час</th><th>Первый</th><th>Последний</th></tr></thead>
+    <tbody>${rows || `<tr><td colspan="${colspan}">—</td></tr>`}</tbody>
   </table>`;
 }
 
@@ -323,6 +342,9 @@ function periodBarHtml(rows, palette) {
 }
 
 function renderModelPeriodTables(map, summaries) {
+	const showCost = showCostStats();
+	const costTh = showCost ? "<th>Стоимость</th>" : "";
+	const colspan = showCost ? 9 : 8;
 	const wrap = document.createElement("div");
 	const palette = PALETTE;
 	for (const m of summaries.slice(0, 16)) {
@@ -333,6 +355,7 @@ function renderModelPeriodTables(map, summaries) {
         <td class="num">${fmtNum(p.messages)}</td>
         <td class="num">${fmtNum(p.turns)}</td>
         <td class="num">${fmtNum(p.tokens)}</td>
+        ${showCost ? `<td class="num">${fmtCost(p.cost + p.calculated_cost)}</td>` : ""}
         <td class="num">${fmtNum(p.input)}</td>
         <td class="num">${fmtNum(p.output)}</td>
         <td class="num">${fmtNum(p.cache_read + p.cache_write)}</td>
@@ -344,8 +367,8 @@ function renderModelPeriodTables(map, summaries) {
         <div class="model-group-h">${esc(m.model)}<span class="meta">${fmtNum(m.tokens)} токенов</span></div>
         ${periodBarHtml(map[m.model] || [], palette)}
         <table class="mtable mperiod-table">
-          <thead><tr><th>Период</th><th>Сессий</th><th>Сообщ.</th><th>Ходов</th><th>Токенов</th><th>In</th><th>Out</th><th>Cache</th></tr></thead>
-          <tbody>${rows.join("") || '<tr><td colspan="8">—</td></tr>'}</tbody>
+          <thead><tr><th>Период</th><th>Сессий</th><th>Сообщ.</th><th>Ходов</th><th>Токенов</th>${costTh}<th>In</th><th>Out</th><th>Cache</th></tr></thead>
+          <tbody>${rows.join("") || `<tr><td colspan="${colspan}">—</td></tr>`}</tbody>
         </table>`;
 		wrap.appendChild(group);
 	}
@@ -449,6 +472,9 @@ function renderToolsFiles(s) {
 }
 
 function renderSessionList(s) {
+	const showCost = showCostStats();
+	const costTh = showCost ? "<th>Стоимость</th>" : "";
+	const colspan = showCost ? 9 : 8;
 	const archiveRows = (s.session_list || [])
 		.slice()
 		.sort((a, b) => (b.tokens || 0) - (a.tokens || 0))
@@ -460,6 +486,7 @@ function renderSessionList(s) {
       <td class="num">${fmtNum(r.messages)}</td>
       <td class="num">${fmtNum(r.turns)}</td>
       <td class="num">${fmtNum(r.tokens)}</td>
+      ${showCost ? `<td class="num">${fmtCost(r.cost + r.calculated_cost)}</td>` : ""}
       <td class="num">${fmtTps(r.ses_tps)}</td>
       <td class="num">${fmtTps(r.max_tps)}</td>
       <td class="num">${fmtDate(r.started)}</td>
@@ -470,8 +497,8 @@ function renderSessionList(s) {
 	wrap.className = "card pad";
 	wrap.innerHTML = `<h3 class="card-h">Топ сессий (по токенам)</h3>
     <table class="mtable">
-      <thead><tr><th>Сессия</th><th>Модель</th><th>Сообщ.</th><th>Ходов</th><th>Токенов</th><th>Ses</th><th>Max</th><th>Начата</th></tr></thead>
-      <tbody>${archiveRows || '<tr><td colspan="8">—</td></tr>'}</tbody>
+      <thead><tr><th>Сессия</th><th>Модель</th><th>Сообщ.</th><th>Ходов</th><th>Токенов</th>${costTh}<th>Ses</th><th>Max</th><th>Начата</th></tr></thead>
+      <tbody>${archiveRows || `<tr><td colspan="${colspan}">—</td></tr>`}</tbody>
     </table>`;
 	return wrap;
 }
@@ -490,11 +517,22 @@ function bindPeriodButtons() {
 bindPeriodButtons();
 
 async function loadStats() {
-	const body = document.getElementById("stats-body");
 	const loading = document.getElementById("stats-loading");
+	const body = document.getElementById("stats-body");
 	loading.hidden = false;
 	loading.textContent = "Собираю статистику по сессиям…";
 	body.hidden = true;
+
+	let settings = { show_cost: false, currency_symbol: "$" };
+	try {
+		if (window.__TAURI__?.core?.invoke) {
+			settings = await window.__TAURI__.core.invoke("get_settings");
+		}
+	} catch (e) {
+		console.error("get_settings failed", e);
+	}
+	window.costSettings = settings;
+
 	try {
 		const r = await fetch("http://127.0.0.1:48217/stats");
 		if (!r.ok) throw new Error("HTTP " + r.status);
