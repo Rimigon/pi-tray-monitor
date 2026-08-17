@@ -1,0 +1,19 @@
+{
+  "name": "pi-tray-monitor",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Windows tray app aggregating pi session status (root scripts only; the real code lives in src-tauri/ and extension/).",
+  "scripts": {
+    "test:rust": "cd src-tauri && cargo test",
+    "test:extension": "cd extension && npm test",
+    "test": "npm run test:rust && npm run test:extension",
+    "lint:rust": "cd src-tauri && cargo clippy --all-targets -- -D warnings",
+    "fmt:rust": "cd src-tauri && cargo fmt --all",
+    "fmt:check": "cd src-tauri && cargo fmt --all -- --check",
+    "build": "cd src-tauri && cargo build --release",
+    "audit:rust": "cd src-tauri && cargo audit",
+    "audit:ext": "cd extension && npm audit --omit=dev",
+    "audit": "npm run audit:rust && npm run audit:ext",
+    "ci": "npm run fmt:check && npm run lint:rust && npm run test"
+  }
+}

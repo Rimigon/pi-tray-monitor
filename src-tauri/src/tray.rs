@@ -53,14 +53,8 @@ pub fn build_tray(app: &AppHandle, settings: SettingsState) -> tauri::Result<()>
         initial.notifications,
         None::<&str>,
     )?;
-    let sound_item = CheckMenuItem::with_id(
-        app,
-        "sound",
-        "Звук",
-        true,
-        initial.sound,
-        None::<&str>,
-    )?;
+    let sound_item =
+        CheckMenuItem::with_id(app, "sound", "Звук", true, initial.sound, None::<&str>)?;
 
     let quit = MenuItem::with_id(app, "quit", "Выход", true, None::<&str>)?;
     menu.append(&open)?;

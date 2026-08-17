@@ -1,0 +1,38 @@
+# cargo-deny конфиг. Запускается в CI (джоб audit-and-deny).
+# `cargo deny check` проверяет лицензии, дубликаты дублей-крейтов, advisories
+# (через rustsec) и источники.
+
+[advisories]
+# Учитываем advisories из rustsec (как cargo audit). Не падаем на yanked
+# (это предупреждение, не уязвимость).
+yanked = "warn"
+ignore = []
+
+[licenses]
+# Разрешаем распространённые permissive лицензии. Запрещаем GPL/AGPL и др.
+allow = [
+  "MIT",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "ISC",
+  "Unicode-DFS-2016",
+  "Unicode-3.0",
+  "Zlib",
+  "CC0-1.0",
+  "0BSD",
+]
+confidence-threshold = 0.93
+
+[bans]
+# Предупреждаем о дубликатах версий одного крейта (не блокируем — Tauri тащит
+# много транзитивных, ложные срабатывания часты).
+multiple-versions = "warn"
+wildcards = "allow"
+
+[sources]
+# Только crates.io (без git-зависимостей).
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

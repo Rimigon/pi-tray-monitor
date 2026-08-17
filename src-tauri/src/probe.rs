@@ -23,9 +23,12 @@ pub use cmdline::{is_pi_cmdline, parse_cmdline};
 
 #[cfg(target_os = "windows")]
 mod win {
+    use super::cmdline::{is_pi_cmdline, parse_cmdline};
+    use crate::store::SessionStore;
     use std::sync::Arc;
     use std::time::Instant;
     use tokio::sync::Mutex;
+    use windows::Wdk::System::Threading::{NtQueryInformationProcess, ProcessBasicInformation};
     use windows::Win32::Foundation::{CloseHandle, HANDLE};
     use windows::Win32::System::Diagnostics::Debug::ReadProcessMemory;
     use windows::Win32::System::Diagnostics::ToolHelp::{
@@ -35,9 +38,6 @@ mod win {
     use windows::Win32::System::Threading::{
         OpenProcess, PROCESS_BASIC_INFORMATION, PROCESS_QUERY_INFORMATION, PROCESS_VM_READ,
     };
-    use windows::Wdk::System::Threading::{NtQueryInformationProcess, ProcessBasicInformation};
-    use crate::store::SessionStore;
-    use super::cmdline::{is_pi_cmdline, parse_cmdline};
 
     /// RAII wrapper that always closes the Windows handle on drop.
     struct ProcessHandle(HANDLE);
@@ -102,7 +102,8 @@ mod win {
     /// `MaximumLength` and `Buffer` fields. This keeps process discovery reliable
     /// without relying on cross-process pointer dereferences.
     fn process_cmdline(pid: u32) -> Option<String> {
-        let h = unsafe { OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, false, pid) }.ok()?;
+        let h =
+            unsafe { OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, false, pid) }.ok()?;
         let h = ProcessHandle(h);
 
         let mut pbi = PROCESS_BASIC_INFORMATION::default();
@@ -169,8 +170,7 @@ mod win {
             return None;
         }
 
-        let cmdline_max_len =
-            unsafe { *(params.as_ptr().offset(0x72) as *const u16) as usize };
+        let cmdline_max_len = unsafe { *(params.as_ptr().offset(0x72) as *const u16) as usize };
         let cmdline_buf_ptr =
             unsafe { *(params.as_ptr().offset(0x78) as *const usize) as *const u16 };
 
@@ -196,8 +196,10 @@ mod win {
             };
             let snap = ToolhelpSnapshot(snap);
 
-            let mut pe = PROCESSENTRY32W::default();
-            pe.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+            let mut pe = PROCESSENTRY32W {
+                dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+                ..Default::default()
+            };
             let mut out = Vec::new();
             if unsafe { Process32FirstW(snap.0, &mut pe) }.is_ok() {
                 loop {
@@ -261,9 +263,9 @@ pub use win::scan_and_seed;
 
 #[cfg(not(target_os = "windows"))]
 mod stub {
+    use crate::store::SessionStore;
     use std::sync::Arc;
     use tokio::sync::Mutex;
-    use crate::store::SessionStore;
 
     pub async fn scan_and_seed(_store: Arc<Mutex<SessionStore>>) {}
 }
@@ -277,8 +279,12 @@ mod tests {
 
     #[test]
     fn detects_pi_in_cmdline() {
-        assert!(is_pi_cmdline(r#"node C:\Users\x\node_modules\@earendil-works\pi-coding-agent\dist\index.js"#));
-        assert!(!is_pi_cmdline(r#"node C:\Users\x\node_modules\foo\index.js"#));
+        assert!(is_pi_cmdline(
+            r#"node C:\Users\x\node_modules\@earendil-works\pi-coding-agent\dist\index.js"#
+        ));
+        assert!(!is_pi_cmdline(
+            r#"node C:\Users\x\node_modules\foo\index.js"#
+        ));
     }
 
     #[test]

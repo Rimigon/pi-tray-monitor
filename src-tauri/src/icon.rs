@@ -57,8 +57,7 @@ fn draw_digit(
     color: [u8; 4],
 ) {
     let pat = &DIGITS[(digit as usize).min(9)];
-    for row in 0..5 {
-        let bits = pat[row];
+    for (row, &bits) in pat.iter().enumerate().take(5) {
         for col in 0..3 {
             if (bits >> (2 - col)) & 1 == 1 {
                 let x0 = ox + col * cell;

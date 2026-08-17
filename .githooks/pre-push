@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Pre-push: полный прогон тестов (Rust + расширение), как в CI.
+set -e
+root="$(git rev-parse --show-toplevel)"
+
+echo "[pre-push] cargo test"
+(cd "$root/src-tauri" && cargo test)
+
+echo "[pre-push] npm test (extension)"
+(cd "$root/extension" && npm test --silent)
+
+echo "[pre-push] ✅ ok"

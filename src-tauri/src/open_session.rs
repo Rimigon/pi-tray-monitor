@@ -13,8 +13,10 @@ fn collect_parent_pids(pid: u32) -> Vec<u32> {
         return parents;
     }
 
-    let mut first = PROCESSENTRY32W::default();
-    first.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+    let mut first = PROCESSENTRY32W {
+        dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+        ..Default::default()
+    };
     let has_first = unsafe { Process32FirstW(snapshot, &mut first).is_ok() };
     if !has_first {
         let _ = unsafe { CloseHandle(snapshot) };
@@ -26,8 +28,10 @@ fn collect_parent_pids(pid: u32) -> Vec<u32> {
     let mut entry = first;
     loop {
         parent_of.insert(entry.th32ProcessID, entry.th32ParentProcessID);
-        let mut next = PROCESSENTRY32W::default();
-        next.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+        let mut next = PROCESSENTRY32W {
+            dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+            ..Default::default()
+        };
         if unsafe { Process32NextW(snapshot, &mut next).is_err() } {
             break;
         }
@@ -48,8 +52,8 @@ fn collect_parent_pids(pid: u32) -> Vec<u32> {
 
 #[cfg(target_os = "windows")]
 fn force_foreground(hwnd: HWND) {
-    use windows::Win32::UI::WindowsAndMessaging::*;
     use windows::Win32::System::Threading::AttachThreadInput;
+    use windows::Win32::UI::WindowsAndMessaging::*;
     unsafe {
         // Развернуть из свёрнутого состояния.
         let _ = ShowWindow(hwnd, SW_RESTORE);
@@ -133,8 +137,8 @@ pub enum NotifyKind {
 pub fn beep(kind: NotifyKind) {
     #[cfg(target_os = "windows")]
     {
-        use windows::Win32::UI::WindowsAndMessaging::*;
         use windows::Win32::System::Diagnostics::Debug::MessageBeep;
+        use windows::Win32::UI::WindowsAndMessaging::*;
         let mb = match kind {
             NotifyKind::Done => MB_ICONASTERISK,
             NotifyKind::Error => MB_ICONERROR,
@@ -179,7 +183,10 @@ fn focus_window_by_pids(pids: &[u32]) -> bool {
     }
 
     {
-        let mut ctx = Ctx { pids, hwnd: &mut found };
+        let mut ctx = Ctx {
+            pids,
+            hwnd: &mut found,
+        };
         let _ = unsafe { EnumWindows(Some(enum_proc), LPARAM(&mut ctx as *mut _ as isize)) };
     }
 
@@ -207,7 +214,11 @@ fn open_terminal(cwd: &str) -> Result<(), String> {
 
     let escaped = dir.replace('\'', "''");
     let ps = Command::new("powershell")
-        .args(["-NoExit", "-Command", &format!("Set-Location '{}'", escaped)])
+        .args([
+            "-NoExit",
+            "-Command",
+            &format!("Set-Location '{}'", escaped),
+        ])
         .spawn();
     if ps.is_ok() {
         return Ok(());

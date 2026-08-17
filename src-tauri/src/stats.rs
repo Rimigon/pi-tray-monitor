@@ -191,6 +191,7 @@ fn dow_of(ts: &str) -> Option<u8> {
     let h = (d as i32 + (13 * (m + 1) as i32) / 5 + k + k / 4 + j / 4 + 5 * j) % 7;
     Some(((h + 6) % 7) as u8)
 }
+#[cfg(test)]
 fn month_label(ts: &str) -> String {
     const NAMES: [&str; 12] = [
         "Янв", "Фев", "Мар", "Апр", "Май", "Июн", "Июл", "Авг", "Сен", "Окт", "Ноя", "Дек",
@@ -201,6 +202,7 @@ fn month_label(ts: &str) -> String {
         .unwrap_or(1) as usize;
     NAMES[(m.saturating_sub(1)) % 12].to_string()
 }
+#[cfg(test)]
 fn ym_of(ts: &str) -> String {
     ts.get(0..7).unwrap_or("").to_string()
 }
@@ -243,11 +245,21 @@ struct CostAcc {
     calculated: f64,
 }
 
-fn price_for<'a>(model: &str, prices: &'a HashMap<String, crate::settings::ModelPrice>) -> Option<&'a crate::settings::ModelPrice> {
-    prices.get(model).or_else(|| model.split('/').nth(1).and_then(|id| prices.get(id)))
+fn price_for<'a>(
+    model: &str,
+    prices: &'a HashMap<String, crate::settings::ModelPrice>,
+) -> Option<&'a crate::settings::ModelPrice> {
+    prices
+        .get(model)
+        .or_else(|| model.split('/').nth(1).and_then(|id| prices.get(id)))
 }
 
-fn record_cost(acc: &mut CostAcc, usage: &Value, model: &str, prices: &HashMap<String, crate::settings::ModelPrice>) {
+fn record_cost(
+    acc: &mut CostAcc,
+    usage: &Value,
+    model: &str,
+    prices: &HashMap<String, crate::settings::ModelPrice>,
+) {
     let cost = usage
         .get("cost")
         .and_then(|c| c.get("total"))
@@ -261,7 +273,10 @@ fn record_cost(acc: &mut CostAcc, usage: &Value, model: &str, prices: &HashMap<S
     let inp = usage.get("input").and_then(|v| v.as_u64()).unwrap_or(0) as f64;
     let out = usage.get("output").and_then(|v| v.as_u64()).unwrap_or(0) as f64;
     let cr = usage.get("cacheRead").and_then(|v| v.as_u64()).unwrap_or(0) as f64;
-    let cw = usage.get("cacheWrite").and_then(|v| v.as_u64()).unwrap_or(0) as f64;
+    let cw = usage
+        .get("cacheWrite")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0) as f64;
 
     if let Some(p) = price_for(model, prices) {
         let calc = inp * p.input / 1_000_000.0
@@ -503,7 +518,8 @@ pub fn scan(_show_cost: bool, prices: &HashMap<String, crate::settings::ModelPri
                                         .or_default()
                                         .record(t, out);
                                 }
-                                let is_first_for_model = !models_in_session.iter().any(|x| x == model);
+                                let is_first_for_model =
+                                    !models_in_session.iter().any(|x| x == model);
                                 let m = model_map.entry(model.to_string()).or_default();
                                 m.model = model.to_string();
                                 m.messages += 1;
@@ -522,7 +538,12 @@ pub fn scan(_show_cost: bool, prices: &HashMap<String, crate::settings::ModelPri
                                     model,
                                     prices,
                                 );
-                                record_cost(day_costs.entry(day_of(ts)).or_default(), u, model, prices);
+                                record_cost(
+                                    day_costs.entry(day_of(ts)).or_default(),
+                                    u,
+                                    model,
+                                    prices,
+                                );
                                 if let Some(h) = hour_of(ts) {
                                     record_cost(&mut hour_costs[h as usize], u, model, prices);
                                 }
@@ -534,12 +555,12 @@ pub fn scan(_show_cost: bool, prices: &HashMap<String, crate::settings::ModelPri
                                 );
 
                                 // Расширенная агрегация по моделям.
-                                let sm = model_summary_map
-                                    .entry(model.to_string())
-                                    .or_insert_with(|| ModelSummary {
+                                let sm = model_summary_map.entry(model.to_string()).or_insert_with(
+                                    || ModelSummary {
                                         model: model.to_string(),
                                         ..Default::default()
-                                    });
+                                    },
+                                );
                                 if is_first_for_model {
                                     sm.sessions += 1;
                                 }
@@ -564,7 +585,8 @@ pub fn scan(_show_cost: bool, prices: &HashMap<String, crate::settings::ModelPri
                                 if let Some(dow) = dow_of(ts) {
                                     let arr = model_dow_map.entry(model.to_string()).or_default();
                                     let p = &mut arr[dow as usize];
-                                    p.period = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Суб"][dow as usize]
+                                    p.period = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Суб"]
+                                        [dow as usize]
                                         .to_string();
                                     p.messages += 1;
                                     p.turns += 1;
@@ -573,13 +595,11 @@ pub fn scan(_show_cost: bool, prices: &HashMap<String, crate::settings::ModelPri
                                     p.output += out;
                                     p.cache_read += cr;
                                     p.cache_write += cw;
-                                    model_dow_counts
-                                        .entry(model.to_string())
-                                        .or_default()[dow as usize] += 1;
+                                    model_dow_counts.entry(model.to_string()).or_default()
+                                        [dow as usize] += 1;
                                     record_cost(
-                                        &mut model_dow_costs
-                                            .entry(model.to_string())
-                                            .or_default()[dow as usize],
+                                        &mut model_dow_costs.entry(model.to_string()).or_default()
+                                            [dow as usize],
                                         u,
                                         model,
                                         prices,
@@ -590,7 +610,8 @@ pub fn scan(_show_cost: bool, prices: &HashMap<String, crate::settings::ModelPri
                                     .get(5..7)
                                     .and_then(|x| x.parse::<u32>().ok())
                                     .unwrap_or(1)
-                                    .saturating_sub(1) as usize;
+                                    .saturating_sub(1)
+                                    as usize;
                                 {
                                     let arr = model_month_map.entry(model.to_string()).or_default();
                                     let p = &mut arr[mo];
@@ -622,13 +643,11 @@ pub fn scan(_show_cost: bool, prices: &HashMap<String, crate::settings::ModelPri
                                     c.hour = h as u8;
                                     c.messages += 1;
                                     c.tokens += tot;
-                                    model_hour_counts
-                                        .entry(model.to_string())
-                                        .or_default()[h as usize] += 1;
+                                    model_hour_counts.entry(model.to_string()).or_default()
+                                        [h as usize] += 1;
                                     record_cost(
-                                        &mut model_hour_costs
-                                            .entry(model.to_string())
-                                            .or_default()[h as usize],
+                                        &mut model_hour_costs.entry(model.to_string()).or_default()
+                                            [h as usize],
                                         u,
                                         model,
                                         prices,
@@ -751,43 +770,60 @@ pub fn scan(_show_cost: bool, prices: &HashMap<String, crate::settings::ModelPri
                 mr.calculated_cost = acc.calculated;
             }
         }
-        m.sort_by(|a, b| b.tokens.cmp(&a.tokens));
+        m.sort_by_key(|a| std::cmp::Reverse(a.tokens));
         m
     };
 
     s.model_summaries = {
-        let mut v: Vec<ModelSummary> = model_summary_map.into_values().map(|mut sm| {
-            sm.avg_turn_tokens = if sm.turns > 0 { sm.tokens / sm.turns } else { 0 };
-            sm.avg_session_tokens = if sm.sessions > 0 { sm.tokens / sm.sessions } else { 0 };
-            if let Some(ms) = model_speed.get(&sm.model) {
-                sm.ses_tps = ms.ses_tps();
-                sm.max_tps = ms.max_tps();
-            }
-            if let Some(acc) = model_costs.get(&sm.model) {
-                sm.cost = acc.reported;
-                sm.calculated_cost = acc.calculated;
-            }
-            if sm.tokens > 0 {
-                sm.pct_input = ((sm.input as f64 / sm.tokens as f64) * 100.0) as u8;
-                sm.pct_output = ((sm.output as f64 / sm.tokens as f64) * 100.0) as u8;
-                sm.pct_cache = (((sm.cache_read + sm.cache_write) as f64 / sm.tokens as f64) * 100.0) as u8;
-            }
-            sm.favorite_day_of_week = model_dow_counts.get(&sm.model)
-                .and_then(|counts| counts.iter().enumerate().max_by_key(|(_, c)| **c).map(|(i, _)| ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Суб"][i].to_string()));
-            sm.favorite_hour = model_hour_counts.get(&sm.model)
-                .and_then(|counts| counts.iter().enumerate().max_by_key(|(_, c)| **c).map(|(i, _)| i as u8));
-            sm.first_used = model_first_ts.remove(&sm.model).unwrap_or_default();
-            sm.last_used = model_last_ts.remove(&sm.model).unwrap_or_default();
-            sm
-        }).collect();
-        v.sort_by(|a, b| b.tokens.cmp(&a.tokens));
+        let mut v: Vec<ModelSummary> = model_summary_map
+            .into_values()
+            .map(|mut sm| {
+                sm.avg_turn_tokens = sm.tokens.checked_div(sm.turns).unwrap_or(0);
+                sm.avg_session_tokens = sm.tokens.checked_div(sm.sessions).unwrap_or(0);
+                if let Some(ms) = model_speed.get(&sm.model) {
+                    sm.ses_tps = ms.ses_tps();
+                    sm.max_tps = ms.max_tps();
+                }
+                if let Some(acc) = model_costs.get(&sm.model) {
+                    sm.cost = acc.reported;
+                    sm.calculated_cost = acc.calculated;
+                }
+                if sm.tokens > 0 {
+                    sm.pct_input = ((sm.input as f64 / sm.tokens as f64) * 100.0) as u8;
+                    sm.pct_output = ((sm.output as f64 / sm.tokens as f64) * 100.0) as u8;
+                    sm.pct_cache = (((sm.cache_read + sm.cache_write) as f64 / sm.tokens as f64)
+                        * 100.0) as u8;
+                }
+                sm.favorite_day_of_week = model_dow_counts.get(&sm.model).and_then(|counts| {
+                    counts
+                        .iter()
+                        .enumerate()
+                        .max_by_key(|(_, c)| **c)
+                        .map(|(i, _)| ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Суб"][i].to_string())
+                });
+                sm.favorite_hour = model_hour_counts.get(&sm.model).and_then(|counts| {
+                    counts
+                        .iter()
+                        .enumerate()
+                        .max_by_key(|(_, c)| **c)
+                        .map(|(i, _)| i as u8)
+                });
+                sm.first_used = model_first_ts.remove(&sm.model).unwrap_or_default();
+                sm.last_used = model_last_ts.remove(&sm.model).unwrap_or_default();
+                sm
+            })
+            .collect();
+        v.sort_by_key(|a| std::cmp::Reverse(a.tokens));
         v
     };
 
-    s.model_by_weekday = model_dow_map.into_iter()
+    s.model_by_weekday = model_dow_map
+        .into_iter()
         .map(|(k, mut v)| {
             v.iter_mut().enumerate().for_each(|(i, p)| {
-                if p.period.is_empty() { p.period = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Суб"][i].to_string(); }
+                if p.period.is_empty() {
+                    p.period = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Суб"][i].to_string();
+                }
                 if let Some(arr) = model_dow_costs.get(&k) {
                     let acc = &arr[i];
                     p.cost = acc.reported;
@@ -797,10 +833,17 @@ pub fn scan(_show_cost: bool, prices: &HashMap<String, crate::settings::ModelPri
             (k, v.to_vec())
         })
         .collect();
-    s.model_by_month = model_month_map.into_iter()
+    s.model_by_month = model_month_map
+        .into_iter()
         .map(|(k, mut v)| {
             v.iter_mut().enumerate().for_each(|(i, p)| {
-                if p.period.is_empty() { p.period = ["Янв", "Фев", "Мар", "Апр", "Май", "Июн", "Июл", "Авг", "Сен", "Окт", "Ноя", "Дек"][i].to_string(); }
+                if p.period.is_empty() {
+                    p.period = [
+                        "Янв", "Фев", "Мар", "Апр", "Май", "Июн", "Июл", "Авг", "Сен", "Окт",
+                        "Ноя", "Дек",
+                    ][i]
+                        .to_string();
+                }
                 if let Some(arr) = model_month_costs.get(&k) {
                     let acc = &arr[i];
                     p.cost = acc.reported;
@@ -810,10 +853,13 @@ pub fn scan(_show_cost: bool, prices: &HashMap<String, crate::settings::ModelPri
             (k, v.to_vec())
         })
         .collect();
-    s.model_hour_matrix = model_hour_map.into_iter()
+    s.model_hour_matrix = model_hour_map
+        .into_iter()
         .map(|(k, mut v)| {
             v.iter_mut().enumerate().for_each(|(i, c)| {
-                if c.hour == 0 && c.tokens == 0 && c.messages == 0 { c.hour = i as u8; }
+                if c.hour == 0 && c.tokens == 0 && c.messages == 0 {
+                    c.hour = i as u8;
+                }
                 if let Some(arr) = model_hour_costs.get(&k) {
                     c.cost = arr[i].reported + arr[i].calculated;
                 }
@@ -825,25 +871,55 @@ pub fn scan(_show_cost: bool, prices: &HashMap<String, crate::settings::ModelPri
     s.model_trend = {
         let mut all_days: BTreeSet<String> = BTreeSet::new();
         for days in model_trend_map.values() {
-            for d in days.keys() { all_days.insert(d.clone()); }
+            for d in days.keys() {
+                all_days.insert(d.clone());
+            }
         }
         let all_days: Vec<String> = all_days.into_iter().collect();
-        let last21: Vec<String> = all_days.into_iter().rev().take(21).collect::<Vec<_>>().into_iter().rev().collect();
-        let top_models: Vec<String> = s.model_summaries.iter().take(8).map(|m| m.model.clone()).collect();
-        last21.into_iter().map(|day| {
-            let mut model_tokens: Vec<(String, u64)> = top_models.iter()
-                .map(|m| (m.clone(), model_trend_map.get(m).and_then(|d| d.get(&day).copied()).unwrap_or(0)))
-                .collect();
-            let other: u64 = model_trend_map.iter()
-                .filter(|(m, _)| !top_models.contains(m))
-                .map(|(_, d)| d.get(&day).copied().unwrap_or(0))
-                .sum();
-            model_tokens.push(("другие".to_string(), other));
-            ModelTrendPoint { day, model_tokens }
-        }).collect()
+        let last21: Vec<String> = all_days
+            .into_iter()
+            .rev()
+            .take(21)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
+        let top_models: Vec<String> = s
+            .model_summaries
+            .iter()
+            .take(8)
+            .map(|m| m.model.clone())
+            .collect();
+        last21
+            .into_iter()
+            .map(|day| {
+                let mut model_tokens: Vec<(String, u64)> = top_models
+                    .iter()
+                    .map(|m| {
+                        (
+                            m.clone(),
+                            model_trend_map
+                                .get(m)
+                                .and_then(|d| d.get(&day).copied())
+                                .unwrap_or(0),
+                        )
+                    })
+                    .collect();
+                let other: u64 = model_trend_map
+                    .iter()
+                    .filter(|(m, _)| !top_models.contains(m))
+                    .map(|(_, d)| d.get(&day).copied().unwrap_or(0))
+                    .sum();
+                model_tokens.push(("другие".to_string(), other));
+                ModelTrendPoint { day, model_tokens }
+            })
+            .collect()
     };
 
-    s.total_cost = model_costs.values().map(|acc| acc.reported + acc.calculated).sum();
+    s.total_cost = model_costs
+        .values()
+        .map(|acc| acc.reported + acc.calculated)
+        .sum();
     s.speed_ses = g_speed.ses_tps();
     s.speed_max = g_speed.max_tps();
     s.favorite_model = s.models.first().map(|m| m.model.clone());
@@ -884,7 +960,7 @@ pub fn scan(_show_cost: bool, prices: &HashMap<String, crate::settings::ModelPri
 
 fn top_n(map: HashMap<String, u64>, n: usize) -> Vec<(String, u64)> {
     let mut v: Vec<(String, u64)> = map.into_iter().collect();
-    v.sort_by(|a, b| b.1.cmp(&a.1));
+    v.sort_by_key(|a| std::cmp::Reverse(a.1));
     v.truncate(n);
     v
 }

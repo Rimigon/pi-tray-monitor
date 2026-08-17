@@ -1,16 +1,16 @@
+use crate::stats::Stats;
+use crate::store::{Report, SessionStore};
 use axum::{
     extract::ws::{Message, WebSocket, WebSocketUpgrade},
     extract::State,
     response::IntoResponse,
     routing::{get, post},
-    Router, Json,
+    Json, Router,
 };
 use serde_json::json;
 use std::sync::Arc;
 use std::time::Instant;
-use tokio::sync::{Mutex, broadcast};
-use crate::store::{Report, SessionStore};
-use crate::stats::Stats;
+use tokio::sync::{broadcast, Mutex};
 
 #[derive(Clone)]
 pub struct HubState {
@@ -97,11 +97,18 @@ async fn stream(ws: WebSocketUpgrade, State(st): State<HubState>) -> impl IntoRe
 
 async fn client_loop(mut socket: WebSocket, st: HubState) {
     // отправить снимок при подключении
-    let initial = { let s = st.store.lock().await; serde_json::to_string(&s.snapshot()).unwrap_or_default() };
-    if socket.send(Message::Text(initial)).await.is_err() { return; }
+    let initial = {
+        let s = st.store.lock().await;
+        serde_json::to_string(&s.snapshot()).unwrap_or_default()
+    };
+    if socket.send(Message::Text(initial)).await.is_err() {
+        return;
+    }
     let mut rx = st.tx.subscribe();
     while let Ok(msg) = rx.recv().await {
-        if socket.send(Message::Text(msg)).await.is_err() { break; }
+        if socket.send(Message::Text(msg)).await.is_err() {
+            break;
+        }
     }
 }
 
@@ -139,15 +146,32 @@ mod tests {
             "session_file": "/a.jsonl", "pid": 42, "cwd": "/p",
             "session_name": null, "model": null, "thinking_level": null
         });
-        let resp = app.clone().oneshot(
-            axum::http::Request::builder().method("POST").uri("/report")
-            .header("content-type", "application/json").body(axum::body::Body::from(body.to_string())).unwrap()
-        ).await.unwrap();
+        let resp = app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method("POST")
+                    .uri("/report")
+                    .header("content-type", "application/json")
+                    .body(axum::body::Body::from(body.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
         assert_eq!(resp.status(), 200);
-        let resp = app.oneshot(
-            axum::http::Request::builder().method("GET").uri("/state").body(axum::body::Body::empty()).unwrap()
-        ).await.unwrap();
-        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        let resp = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method("GET")
+                    .uri("/state")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
         let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(v["sessions"][0]["session_file"], "/a.jsonl");
     }

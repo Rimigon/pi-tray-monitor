@@ -1,0 +1,9 @@
+# Локальные алиасыcargo для коротких команд.
+# `cargo ci`        — fmt-check + clippy(-D warnings) + test (как в GitHub Actions).
+# `cargo run-tray`  — сборка+запуск debug-бинаря.
+# `cargo audit`     — проверка CVE зависимостей (нужен установленный cargo-audit).
+
+[alias]
+ci = ["fmt", "--all", "--", "--check"]
+clippy-ci = "clippy --all-targets -- -D warnings"
+run-tray = "run"

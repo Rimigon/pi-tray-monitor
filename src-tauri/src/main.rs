@@ -1,22 +1,23 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-mod store;
-mod hub;
-mod tray;
-mod toast;
-mod icon;
 mod autostart;
-mod stats;
+mod hub;
+mod icon;
 mod open_session;
-mod settings;
 mod probe;
+mod settings;
+mod stats;
+mod store;
+mod toast;
+mod tray;
 
 use std::collections::HashMap;
 use std::sync::Arc;
 use store::SessionStore;
 use tauri::{Emitter, Manager};
-use tokio::sync::{Mutex, broadcast};
+use tokio::sync::{broadcast, Mutex};
 
 #[derive(Clone)]
+#[allow(dead_code)] // поля читаются через tauri::State<AppState>, а не напрямую
 struct AppState {
     store: Arc<Mutex<SessionStore>>,
     tx: broadcast::Sender<String>,
@@ -25,7 +26,7 @@ struct AppState {
 
 /// Уведомить о переходе сессии, если окно не в фокусе и настройки разрешают.
 fn maybe_notify(s: &store::SessionView, before: &str, st: &settings::Settings) {
-    use open_session::{is_session_foreground, beep, NotifyKind};
+    use open_session::{beep, is_session_foreground, NotifyKind};
 
     // Определяем тип события по переходу статуса.
     let kind = if before != "error" && s.status == "error" {
@@ -153,14 +154,17 @@ fn main() {
                             maybe_notify(s, &before, &st);
                             prev.insert(s.session_file.clone(), s.status.clone());
                         }
-                        let statuses: Vec<String> =
-                            snap.iter().map(|s| s.status.clone()).collect();
+                        let statuses: Vec<String> = snap.iter().map(|s| s.status.clone()).collect();
                         tray::apply_aggregate(&apph, &agg, &statuses);
                     }
                 });
             }
             tray::build_tray(app.handle(), settings_state.clone())?;
-            app.manage(AppState { store, tx, settings: settings_state });
+            app.manage(AppState {
+                store,
+                tx,
+                settings: settings_state,
+            });
             Ok(())
         })
         .on_window_event(|win, e| {
