@@ -13,13 +13,37 @@ pub fn exe_path() -> Option<String> {
         .map(|p| p.to_string_lossy().replace('/', "\\"))
 }
 
-/// Включён ли автозапуск (значение присутствует в реестре).
+/// Включён ли автозапуск. Раньше проверял лишь наличие значения в реестре —
+/// после переезда/переустановки exe галка показывала «вкл», хотя Run указывал
+/// на старый путь. Теперь сверяем нормализованный путь из реестра с текущим exe.
 pub fn is_enabled() -> bool {
-    Command::new("reg")
-        .args(["query", KEY, "/v", VAL])
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
+    let Some(cur) = exe_path() else {
+        return false;
+    };
+    let out = match Command::new("reg").args(["query", KEY, "/v", VAL]).output() {
+        Ok(o) => o,
+        Err(_) => return false,
+    };
+    if !out.status.success() {
+        return false;
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    // Строка вида: `    PiTrayMonitor    REG_SZ    "C:\path\exe.exe"`.
+    // Берём остаток после REG_SZ, чистим кавычки/пробелы и сравниваем пути.
+    let reg_val = text
+        .lines()
+        .find(|l| l.to_ascii_lowercase().contains("reg_sz"))
+        .and_then(|l| {
+            let idx = l.to_ascii_lowercase().find("reg_sz")?;
+            Some(l[idx + 6..].trim().trim_matches('"').to_string())
+        })
+        .unwrap_or_default();
+    !reg_val.is_empty() && norm(reg_val) == norm(cur)
+}
+
+/// Нормализация пути для сравнения: нижний регистр, единые разделители.
+fn norm(p: String) -> String {
+    p.replace('/', "\\").to_ascii_lowercase()
 }
 
 /// Включить/выключить автозапуск.

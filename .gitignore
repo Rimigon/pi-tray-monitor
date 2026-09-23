@@ -1,6 +1,11 @@
 target/
 src-tauri/gen/
 node_modules/
+.tmp/
+.ruff_cache/
+dist/
+*.log
+*.tsbuildinfo
 .superpowers/sdd/*.diff
 .superpowers/sdd/task-*-brief.md
 .superpowers/sdd/task-*-report.md

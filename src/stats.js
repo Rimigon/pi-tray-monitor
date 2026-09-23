@@ -1,34 +1,42 @@
 // Статистика по session-файлам. Данные: GET /stats (сканер JSONL на стороне хаба).
 // Метрики — токены/сообщения/ходы/инструменты (не деньги: подписки).
 
+// Палитра графиков: тёплый графит с амбером, без неонового фиолетового.
 const PALETTE = [
-	"#2563eb",
-	"#64748b",
-	"#ea580c",
-	"#16a34a",
-	"#dc2626",
-	"#7c3aed",
-	"#0891b2",
-	"#ca8a04",
-	"#db2777",
-	"#0f766e",
-	"#9333ea",
-	"#65a30d",
+	"#d5a24c",
+	"#8fa2b8",
+	"#6fa07a",
+	"#c07a4a",
+	"#5aa9e6",
+	"#a8a29a",
+	"#b8a05c",
+	"#e2705a",
+	"#5fc08d",
+	"#8ec7c0",
+	"#7c8590",
+	"#d9c48a",
 ];
+
+// Число недель в heatmap «по дням». Дублировалось литералом в заголовке
+// и в heatmap() — вынесено в константу, чтобы не рассыпаться.
+const WEEKS = 16;
 
 let lastStatsData = null;
 let currentPeriod = "all";
 
 function fmtNum(n) {
 	n = Number(n) || 0;
-	if (n >= 1e9) return (n / 1e9).toFixed(2) + "B";
-	if (n >= 1e6) return (n / 1e6).toFixed(1) + "M";
-	if (n >= 1e3) return (n / 1e3).toFixed(1) + "k";
+	if (n >= 1e9) return (n / 1e9).toFixed(2) + "млр";
+	if (n >= 1e6) return (n / 1e6).toFixed(1) + "млн";
+	if (n >= 1e3) return (n / 1e3).toFixed(1) + "тыс.";
 	return String(n);
 }
 function fmtCost(n) {
+	// Символ валюты — пользовательские данные (из настроек), экранируем:
+	// иначе crafting currency_symbol = '><img src=x onerror=...>' рендерился в
+	// setHTML → XSS в привилегированном webview Tauri (с withGlobalTauri).
 	const symbol = window.costSettings?.currency_symbol || "$";
-	return symbol + Number(n || 0).toFixed(3);
+	return esc(symbol) + Number(n || 0).toFixed(3);
 }
 function showCostStats() {
 	return window.costSettings?.show_cost === true;
@@ -40,8 +48,8 @@ function fmtDate(iso) {
 function fmtTps(v) {
 	const n = Number(v) || 0;
 	if (n <= 0) return "—";
-	if (n < 10) return n.toFixed(1) + "t/s";
-	return Math.round(n) + "t/s";
+	if (n < 10) return n.toFixed(1) + " ток/с";
+	return Math.round(n) + " ток/с";
 }
 function baseName(p) {
 	return (
@@ -54,9 +62,8 @@ function baseName(p) {
 	);
 }
 
-function esc(s) {
-	return String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
-}
+// esc/setHTML/appendHTML/initHub/hubPort/hubToken — из shared.js (загружается
+// перед stats.js). Раньше дублировались здесь и в app.js.
 
 // SVG donut по долям.
 function donut(items, size = 180, thickness = 30) {
@@ -128,7 +135,7 @@ function vbars(values, labels, opts = {}) {
 function heatmap(dayMap, endDay) {
 	if (!endDay) endDay = new Date().toISOString().slice(0, 10);
 	const end = new Date(endDay + "T00:00:00Z");
-	const weeks = 16;
+	const weeks = WEEKS;
 	const endDow = end.getUTCDay();
 	const lastSunday = new Date(end.getTime() - endDow * 86400000);
 	const maxT = Math.max(1, ...Object.values(dayMap).map(Number));
@@ -154,7 +161,7 @@ function renderStats(s) {
 	const bar = document.getElementById("stats-period-bar");
 	if (!s) return;
 	bar.hidden = false;
-	content.innerHTML = "";
+	content.replaceChildren();
 	content.appendChild(renderOverview(s));
 	content.appendChild(renderModelSection(currentPeriod, s));
 	content.appendChild(renderTrendSection(s));
@@ -166,17 +173,6 @@ function renderStats(s) {
 function renderOverview(s) {
 	const dayMap = {};
 	(s.days || []).forEach((d) => (dayMap[d.day] = d.tokens));
-
-	const toolItems = (s.tools || []).map(([k, v]) => ({ label: k, value: v }));
-	const progItems = (s.top_programs || []).map(([k, v]) => ({
-		label: k,
-		value: v,
-	}));
-	const fileItems = (s.top_files || []).map(([k, v]) => ({
-		label: baseName(k),
-		value: v,
-		full: k,
-	}));
 
 	const last21 = (s.days || []).slice(-21);
 	const dayLabels = last21.map((d) => d.day.slice(5));
@@ -193,7 +189,9 @@ function renderOverview(s) {
     </div>
   `
 		: "";
-	el.innerHTML = `
+	setHTML(
+		el,
+		`
     ${costCards}
     <div class="stat-cards">
       <div class="scard big"><div class="scard-num">${fmtNum(s.tokens.total)}</div><div class="scard-lbl">токенов всего</div></div>
@@ -221,7 +219,7 @@ function renderOverview(s) {
     </div>
 
     <section class="card pad full">
-      <h3 class="card-h">Активность по дням (${16} недель)</h3>
+      <h3 class="card-h">Активность по дням (${WEEKS} недель)</h3>
       ${heatmap(dayMap, (s.days || []).slice(-1)[0]?.day)}
       <div class="hm-legend"><span>меньше</span><span class="hm-cell hm-l1"></span><span class="hm-cell hm-l2"></span><span class="hm-cell hm-l3"></span><span class="hm-cell hm-l4"></span><span>больше</span></div>
     </section>
@@ -236,28 +234,15 @@ function renderOverview(s) {
         ${vbars(hourVals, hourLabels, { height: 130 })}
       </section>
     </div>
-
-    <div class="grid3">
-      <section class="card pad">
-        <h3 class="card-h">Инструменты</h3>
-        <div class="bars">${hbars(toolItems)}</div>
-      </section>
-      <section class="card pad">
-        <h3 class="card-h">Топ bash-программы</h3>
-        <div class="bars">${hbars(progItems)}</div>
-      </section>
-      <section class="card pad">
-        <h3 class="card-h">Топ файлы</h3>
-        <div class="bars small">${hbars(fileItems)}</div>
-      </section>
-    </div>
-  `;
+  `,
+	);
 	return el;
 }
 
 function renderModelSection(period, s) {
 	const wrap = document.createElement("section");
 	wrap.className = "card pad col";
+	wrap.id = "stats-models";
 	const summaries = s.model_summaries || [];
 
 	const title = document.createElement("h3");
@@ -277,22 +262,30 @@ function renderModelSection(period, s) {
 	}));
 	const donutDiv = document.createElement("div");
 	donutDiv.className = "donut-wrap";
-	donutDiv.innerHTML = donut(items, 170, 28) + legendHtml(items);
+	setHTML(donutDiv, donut(items, 170, 28) + legendHtml(items));
 	wrap.appendChild(donutDiv);
 
 	const topCharts = document.createElement("div");
 	topCharts.className = "grid3";
-	topCharts.innerHTML = `
+	setHTML(
+		topCharts,
+		`
     <section class="card pad"><h3 class="card-h">Топ моделей по сообщениям</h3><div class="bars">${hbars(summaries.slice(0, 10).map((m, i) => ({ label: m.model, value: m.messages, color: PALETTE[i % PALETTE.length] })))}</div></section>
     <section class="card pad"><h3 class="card-h">Топ моделей по ходам</h3><div class="bars">${hbars(summaries.slice(0, 10).map((m, i) => ({ label: m.model, value: m.turns, color: PALETTE[i % PALETTE.length] })))}</div></section>
     <section class="card pad"><h3 class="card-h">Топ моделей по токенам</h3><div class="bars">${hbars(summaries.slice(0, 10).map((m, i) => ({ label: m.model, value: m.tokens, color: PALETTE[i % PALETTE.length] })))}</div></section>
-  `;
+  `,
+	);
 	wrap.appendChild(topCharts);
 
 	if (period === "all") {
-		wrap.innerHTML += renderModelAllTable(summaries);
+		appendHTML(wrap, renderModelAllTable(summaries));
 	} else {
-		wrap.appendChild(renderModelPeriodTables(period === "weekday" ? s.model_by_weekday : s.model_by_month, summaries));
+		wrap.appendChild(
+			renderModelPeriodTables(
+				period === "weekday" ? s.model_by_weekday : s.model_by_month,
+				summaries,
+			),
+		);
 	}
 	return wrap;
 }
@@ -332,7 +325,10 @@ function renderModelAllTable(summaries) {
 
 function periodBarHtml(rows, palette) {
 	if (!rows.length) return "";
-	const total = Math.max(1, rows.reduce((a, r) => a + (r.tokens || 0), 0));
+	const total = Math.max(
+		1,
+		rows.reduce((a, r) => a + (r.tokens || 0), 0),
+	);
 	return `<div class="mperiod-bar">${rows
 		.map(
 			(r, i) =>
@@ -363,13 +359,16 @@ function renderModelPeriodTables(map, summaries) {
 		);
 		const group = document.createElement("div");
 		group.className = "model-group";
-		group.innerHTML = `
+		setHTML(
+			group,
+			`
         <div class="model-group-h">${esc(m.model)}<span class="meta">${fmtNum(m.tokens)} токенов</span></div>
         ${periodBarHtml(map[m.model] || [], palette)}
         <table class="mtable mperiod-table">
           <thead><tr><th>Период</th><th>Сессий</th><th>Сообщ.</th><th>Ходов</th><th>Токенов</th>${costTh}<th>In</th><th>Out</th><th>Cache</th></tr></thead>
           <tbody>${rows.join("") || `<tr><td colspan="${colspan}">—</td></tr>`}</tbody>
-        </table>`;
+        </table>`,
+		);
 		wrap.appendChild(group);
 	}
 	return wrap;
@@ -378,25 +377,30 @@ function renderModelPeriodTables(map, summaries) {
 function renderTrendSection(s) {
 	const wrap = document.createElement("section");
 	wrap.className = "card pad";
-	wrap.innerHTML =
-		'<h3 class="card-h">Токены по моделям за 21 день</h3>' + trendChart(s.model_trend || []);
+	setHTML(
+		wrap,
+		'<h3 class="card-h">Токены по моделям за 21 день</h3>' +
+			trendChart(s.model_trend || []),
+	);
 	return wrap;
 }
 
 function trendChart(points) {
 	if (!points.length) return "<p>—</p>";
-	const labels = points.map((p) => p.day.slice(5));
 	const models = points[0].model_tokens.map(([name]) => name);
 	const h = 150,
 		w = 600,
 		pad = { t: 10, r: 10, b: 30, l: 50 };
 	const chartW = w - pad.l - pad.r,
 		chartH = h - pad.t - pad.b;
-	const max = Math.max(1, ...points.flatMap((p) => p.model_tokens.map(([, v]) => v)));
+	const max = Math.max(
+		1,
+		...points.flatMap((p) => p.model_tokens.map(([, v]) => v)),
+	);
 	const x = (i) => pad.l + (i / (points.length - 1)) * chartW;
 	const y = (v) => pad.t + chartH - (v / max) * chartH;
 	const paths = models
-		.map((m, mi) => {
+		.map((_m, mi) => {
 			const color = PALETTE[mi % PALETTE.length];
 			const d = points
 				.map((p, i) => {
@@ -427,12 +431,17 @@ function renderModelHourHeatmap(s) {
 	wrap.className = "card pad";
 	const summaries = (s.model_summaries || []).slice(0, 12);
 	if (!summaries.length) {
-		wrap.innerHTML = '<h3 class="card-h">Активность моделей по часам</h3><p>—</p>';
+		setHTML(
+			wrap,
+			'<h3 class="card-h">Активность моделей по часам</h3><p>—</p>',
+		);
 		return wrap;
 	}
 	const max = Math.max(
 		1,
-		...summaries.map((m) => (s.model_hour_matrix[m.model] || []).reduce((a, c) => a + c.tokens, 0)),
+		...summaries.map((m) =>
+			(s.model_hour_matrix[m.model] || []).reduce((a, c) => a + c.tokens, 0),
+		),
 	);
 	let grid = "";
 	for (let h = 0; h < 24; h++) {
@@ -447,15 +456,21 @@ function renderModelHourHeatmap(s) {
 			grid += `<div class="hm-cell hm-l${lvl}" style="grid-column: ${h + 2}; grid-row: ${ri + 2};" title="${esc(m.model)} ${h}:00 — ${fmtNum(t)}"></div>`;
 		}
 	});
-	wrap.innerHTML = `<h3 class="card-h">Активность моделей по часам</h3>
+	setHTML(
+		wrap,
+		`<h3 class="card-h">Активность моделей по часам</h3>
     <div class="model-heatmap" style="grid-template-rows: auto repeat(${summaries.length}, 14px)">${grid}</div>
-    <div class="hm-legend"><span>меньше</span><span class="hm-cell hm-l1"></span><span class="hm-cell hm-l2"></span><span class="hm-cell hm-l3"></span><span class="hm-cell hm-l4"></span><span>больше</span></div>`;
+    <div class="hm-legend"><span>меньше</span><span class="hm-cell hm-l1"></span><span class="hm-cell hm-l2"></span><span class="hm-cell hm-l3"></span><span class="hm-cell hm-l4"></span><span>больше</span></div>`,
+	);
 	return wrap;
 }
 
 function renderToolsFiles(s) {
 	const toolItems = (s.tools || []).map(([k, v]) => ({ label: k, value: v }));
-	const progItems = (s.top_programs || []).map(([k, v]) => ({ label: k, value: v }));
+	const progItems = (s.top_programs || []).map(([k, v]) => ({
+		label: k,
+		value: v,
+	}));
 	const fileItems = (s.top_files || []).map(([k, v]) => ({
 		label: baseName(k),
 		value: v,
@@ -463,11 +478,14 @@ function renderToolsFiles(s) {
 	}));
 	const wrap = document.createElement("div");
 	wrap.className = "grid3";
-	wrap.innerHTML = `
+	setHTML(
+		wrap,
+		`
     <section class="card pad"><h3 class="card-h">Инструменты</h3><div class="bars">${hbars(toolItems)}</div></section>
     <section class="card pad"><h3 class="card-h">Топ bash-программы</h3><div class="bars">${hbars(progItems)}</div></section>
     <section class="card pad"><h3 class="card-h">Топ файлы</h3><div class="bars small">${hbars(fileItems)}</div></section>
-  `;
+  `,
+	);
 	return wrap;
 }
 
@@ -495,32 +513,57 @@ function renderSessionList(s) {
 		.join("");
 	const wrap = document.createElement("section");
 	wrap.className = "card pad";
-	wrap.innerHTML = `<h3 class="card-h">Топ сессий (по токенам)</h3>
+	setHTML(
+		wrap,
+		`<h3 class="card-h">Топ сессий (по токенам)</h3>
     <table class="mtable">
       <thead><tr><th>Сессия</th><th>Модель</th><th>Сообщ.</th><th>Ходов</th><th>Токенов</th>${costTh}<th>Ses</th><th>Max</th><th>Начата</th></tr></thead>
       <tbody>${archiveRows || `<tr><td colspan="${colspan}">—</td></tr>`}</tbody>
-    </table>`;
+    </table>`,
+	);
 	return wrap;
 }
 
 function bindPeriodButtons() {
-	document.querySelectorAll(".period-btn").forEach((btn) => {
+	// refresh-кнопка тоже имеет класс period-btn, но без data-period —
+	// исключаем её через :not(.refresh-btn), иначе клик по «Обновить»
+	// выставлял currentPeriod = undefined и крал класс active у настоящих кнопок.
+	document.querySelectorAll(".period-btn:not(.refresh-btn)").forEach((btn) => {
 		btn.onclick = () => {
-			document.querySelectorAll(".period-btn").forEach((b) => b.classList.toggle("active", b === btn));
-			currentPeriod = btn.dataset.period;
+			const period = btn.dataset.period;
+			if (!period) return;
+			document
+				.querySelectorAll(".period-btn:not(.refresh-btn)")
+				.forEach((b) => b.classList.toggle("active", b === btn));
+			currentPeriod = period;
 			if (lastStatsData) {
 				renderStats(lastStatsData);
+				// Период меняет только секцию «Модели» (группировка по дням недели /
+				// месяцам). Раньше она ниже экрана — пользователь не видел смены и
+				// думал «ничего не меняется». Скроллим к ней и подсвечиваем.
+				if (period !== "all") {
+					const models = document.getElementById("stats-models");
+					if (models) {
+						models.scrollIntoView({ behavior: "smooth", block: "start" });
+						models.classList.remove("flash-highlight");
+						// Перезапуск анимации, если класс уже был.
+						void models.offsetWidth;
+						models.classList.add("flash-highlight");
+					}
+				}
 			}
 		};
 	});
 }
 bindPeriodButtons();
 
-async function loadStats() {
+async function loadStats(force = false) {
 	const loading = document.getElementById("stats-loading");
 	const body = document.getElementById("stats-body");
 	loading.hidden = false;
-	loading.textContent = "Собираю статистику по сессиям…";
+	loading.textContent = force
+		? "Пересобираю статистику…"
+		: "Собираю статистику по сессиям…";
 	body.hidden = true;
 
 	let settings = { show_cost: false, currency_symbol: "$" };
@@ -534,7 +577,15 @@ async function loadStats() {
 	window.costSettings = settings;
 
 	try {
-		const r = await fetch("http://127.0.0.1:48217/stats");
+		// Единая точка загрузки хаб-конфига (shared.js) — раньше stats.js
+		// отдельно дёргал get_hub_port/get_hub_token.
+		await initHub();
+		const token = hubToken();
+		const headers = token ? { Authorization: `Bearer ${token}` } : {};
+		// force=1 обходит кеш (TTL + подпись каталога).
+		const url =
+			`http://127.0.0.1:${hubPort()}/stats` + (force ? "?force=1" : "");
+		const r = await fetch(url, { headers });
 		if (!r.ok) throw new Error("HTTP " + r.status);
 		const data = await r.json();
 		renderStats(data.stats);
@@ -547,3 +598,67 @@ async function loadStats() {
 	}
 }
 window.loadStats = loadStats;
+
+// Кнопка «Обновить» — принудительный пересчёт статистики мимо кеша.
+(() => {
+	const btn = document.getElementById("stats-refresh");
+	if (btn) btn.addEventListener("click", () => loadStats(true));
+})();
+
+// --- Экспорт статистики (CSV моделей / JSON целиком) ---
+function download(filename, text, mime) {
+	const blob = new Blob([text], { type: mime });
+	const url = URL.createObjectURL(blob);
+	const a = document.createElement("a");
+	a.href = url;
+	a.download = filename;
+	a.click();
+	setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function exportCsv() {
+	if (!lastStatsData) return;
+	const rows = lastStatsData.models || [];
+	if (!rows.length) return;
+	const cols = [
+		"model",
+		"sessions",
+		"messages",
+		"tokens",
+		"cache_read",
+		"input",
+		"ses_tps",
+		"max_tps",
+		"cost",
+		"calculated_cost",
+	];
+	const head = cols.join(",");
+	const lines = rows.map((r) =>
+		cols
+			.map((c) => {
+				const v = r[c];
+				if (v == null) return "";
+				const s = String(v);
+				// экранирование CSV: кавычки и запятые.
+				return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+			})
+			.join(","),
+	);
+	download("pi-tray-models.csv", [head, ...lines].join("\n"), "text/csv");
+}
+
+function exportJson() {
+	if (!lastStatsData) return;
+	download(
+		"pi-tray-stats.json",
+		JSON.stringify(lastStatsData, null, 2),
+		"application/json",
+	);
+}
+
+(() => {
+	const csv = document.getElementById("stats-export-csv");
+	const json = document.getElementById("stats-export-json");
+	csv?.addEventListener("click", exportCsv);
+	json?.addEventListener("click", exportJson);
+})();

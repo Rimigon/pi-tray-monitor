@@ -89,17 +89,20 @@ pub fn build_tray(app: &AppHandle, settings: SettingsState) -> tauri::Result<()>
                 }
                 let _ = autostart_item.set_checked(crate::autostart::is_enabled());
             }
+            // muda сам переключает CheckMenuItem до отправки события, поэтому
+            // читаем уже новое состояние и не трогаем галку повторно.
             "notify" => {
-                let want = !notify_ref.is_checked().unwrap_or(false);
-                let _ = notify_ref.set_checked(want);
+                let want = notify_ref.is_checked().unwrap_or(false);
                 apply_toggle(app, settings_state.clone(), Some(want), None);
             }
             "sound" => {
-                let want = !sound_ref.is_checked().unwrap_or(false);
-                let _ = sound_ref.set_checked(want);
+                let want = sound_ref.is_checked().unwrap_or(false);
                 apply_toggle(app, settings_state.clone(), None, Some(want));
             }
             "quit" => {
+                // Чистим файл общего секрета, чтобы не оставлять его на диске
+                // дольше работы приложения.
+                crate::settings::remove_token();
                 app.exit(0);
             }
             _ => {}

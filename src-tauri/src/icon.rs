@@ -7,6 +7,9 @@
 
 use image::{DynamicImage, ImageBuffer, ImageFormat, Rgba};
 use std::io::Cursor;
+use std::sync::Mutex;
+
+static LAST_PNG: Mutex<Option<Vec<u8>>> = Mutex::new(None);
 
 const W: u32 = 64;
 const H: u32 = 64;
@@ -57,7 +60,8 @@ fn draw_digit(
     color: [u8; 4],
 ) {
     let pat = &DIGITS[(digit as usize).min(9)];
-    for (row, &bits) in pat.iter().enumerate().take(5) {
+    for (row, bits) in pat.iter().enumerate() {
+        let bits = *bits;
         for col in 0..3 {
             if (bits >> (2 - col)) & 1 == 1 {
                 let x0 = ox + col * cell;
@@ -84,9 +88,26 @@ fn put(img: &mut ImageBuffer<Rgba<u8>, Vec<u8>>, x: i32, y: i32, c: [u8; 4]) {
 
 /// Рендерит иконку по списку статусов сессий.
 /// 0 сессий — серый кружок без числа. Иначе — сегментированное кольцо + центр «N».
+///
+/// При большом числе сессий дуги становятся уже пикселя и превращаются в
+/// шум — поэтому показываем максимум `MAX_SEGMENTS` первых статусов (по
+/// приоритету: ошибка/нужен-ответ/работает), остальные схлопываем в одну
+/// серую дугу «остальные». Число в центре остаётся реальным (до 99).
+const MAX_SEGMENTS: usize = 20;
 pub fn render_icon(statuses: &[String]) -> Vec<u8> {
     let mut img = ImageBuffer::new(W, H);
     let n = statuses.len();
+
+    // Сжать длинный список до MAX_SEGMENTS: берём первые MAX_SEGMENTS-1
+    // статусов, остаток схлопываем в один «прочие» (серый calm-цвет).
+    let shown: Vec<String> = if n <= MAX_SEGMENTS {
+        statuses.to_vec()
+    } else {
+        let mut v: Vec<String> = statuses[..MAX_SEGMENTS - 1].to_vec();
+        v.push("calm".to_string());
+        v
+    };
+    let seg_count = shown.len();
 
     if n == 0 {
         // Спокойно: сплошной серый кружок + лёгкая обводка.
@@ -104,7 +125,7 @@ pub fn render_icon(statuses: &[String]) -> Vec<u8> {
         }
     } else {
         // Кольцо: для каждого пикселя в [RI, RO] определяем дугу по углу.
-        let seg = 2.0 * std::f32::consts::PI / (n as f32);
+        let seg = 2.0 * std::f32::consts::PI / (seg_count as f32);
         for y in 0..H {
             for x in 0..W {
                 let dx = x as i32 - CX;
@@ -121,11 +142,11 @@ pub fn render_icon(statuses: &[String]) -> Vec<u8> {
                     // Тёмный разделитель на границах дуг (только когда сессий > 1),
                     // чтобы соседние сегменты чётко читались.
                     let frac = f - f.floor();
-                    if n > 1 && !(0.07..=0.93).contains(&frac) {
+                    if seg_count > 1 && !(0.07..=0.93).contains(&frac) {
                         put(&mut img, x as i32, y as i32, SEP);
                     } else {
-                        let idx = (f as usize).min(n - 1);
-                        let c = status_color(&statuses[idx]);
+                        let idx = (f as usize).min(seg_count - 1);
+                        let c = status_color(&shown[idx]);
                         put(&mut img, x as i32, y as i32, c);
                     }
                 } else if d2 > ro2 && d2 <= (RO as f32 + 1.0) * (RO as f32 + 1.0) {
@@ -155,8 +176,22 @@ pub fn render_icon(statuses: &[String]) -> Vec<u8> {
     }
 
     let mut buf = Cursor::new(Vec::new());
-    let _ = DynamicImage::from(img).write_to(&mut buf, ImageFormat::Png);
-    buf.into_inner()
+    let encoded = DynamicImage::from(img)
+        .write_to(&mut buf, ImageFormat::Png)
+        .is_ok();
+    let bytes = buf.into_inner();
+    if encoded && !bytes.is_empty() {
+        // Запоминаем последний успешный рендер: при редкой ошибке PNG-encode
+        // вернём его, а не пустой Vec (трей показал бы пустую иконку).
+        if let Ok(mut slot) = LAST_PNG.lock() {
+            *slot = Some(bytes.clone());
+        }
+        bytes
+    } else if let Ok(slot) = LAST_PNG.lock() {
+        slot.clone().unwrap_or_default()
+    } else {
+        Vec::new()
+    }
 }
 #[cfg(test)]
 mod tests {
@@ -190,5 +225,17 @@ mod tests {
         assert!(one.len() > 100 && two.len() > 100);
         // две разные композиции должны отличаться байтами
         assert_ne!(one, two);
+    }
+
+    #[test]
+    fn render_icon_is_deterministic_snapshot() {
+        // Одинаковый набор статусов -> идентичные байты (snapshot-стабильность).
+        let a = render_icon(&["working".into(), "needs-you".into(), "error".into()]);
+        let b = render_icon(&["working".into(), "needs-you".into(), "error".into()]);
+        assert!(a.len() > 100);
+        assert_eq!(a, b, "render_icon должен быть детерминированным");
+        // Порядок статусов меняет композицию дуг -> разные байты.
+        let c = render_icon(&["error".into(), "needs-you".into(), "working".into()]);
+        assert_ne!(a, c);
     }
 }

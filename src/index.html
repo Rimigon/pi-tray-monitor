@@ -10,123 +10,312 @@
     <div class="app">
       <header class="topbar">
         <div class="brand">
-          <span class="logo">Pi</span>
+          <span class="logo">pi</span>
           <span class="brand-sub">монитор сессий</span>
         </div>
-        <div id="conn" class="conn conn-ok">связь с хабом</div>
+        <div class="grow"></div>
+        <div id="conn" class="conn conn-ok" aria-live="polite">связь с хабом</div>
+        <button
+          id="theme-toggle"
+          class="icon-btn theme-btn"
+          type="button"
+          title="Тема: авто, светлая, тёмная"
+          aria-label="Переключить тему"
+        >
+          <svg class="ic ic-sun" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="4.2" />
+            <path
+              d="M12 2.6v2.7M12 18.7v2.7M2.6 12h2.7M18.7 12h2.7M5.4 5.4l1.9 1.9M16.7 16.7l1.9 1.9M18.6 5.4l-1.9 1.9M7.3 16.7l-1.9 1.9"
+            />
+          </svg>
+          <svg class="ic ic-moon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M20 14.4A8.4 8.4 0 1 1 9.6 4a6.9 6.9 0 0 0 10.4 10.4z" />
+          </svg>
+        </button>
       </header>
 
-      <nav class="tabs">
-        <button id="tab-sessions" class="tab active" type="button">
+      <nav class="tabs" role="tablist">
+        <button
+          id="tab-sessions"
+          class="tab active"
+          type="button"
+          role="tab"
+          aria-selected="true"
+          aria-controls="view-sessions"
+        >
           Сессии
         </button>
-        <button id="tab-stats" class="tab" type="button">Статистика</button>
-        <button id="tab-settings" class="tab" type="button">Настройки</button>
+        <button
+          id="tab-stats"
+          class="tab"
+          type="button"
+          role="tab"
+          aria-selected="false"
+          aria-controls="view-stats"
+        >
+          Статистика
+        </button>
+        <button
+          id="tab-settings"
+          class="tab"
+          type="button"
+          role="tab"
+          aria-selected="false"
+          aria-controls="view-settings"
+        >
+          Настройки
+        </button>
       </nav>
 
-      <section id="view-sessions" class="view">
+      <main class="content">
         <section
-          id="stats-chips"
-          class="stats"
-          aria-label="Сводка по статусам"
-        ></section>
-        <section class="toolbar">
-          <input
-            id="search"
-            class="search"
-            type="search"
-            placeholder="Поиск по имени или папке…"
-            autocomplete="off"
-          />
+          id="view-sessions"
+          class="view"
+          role="tabpanel"
+          aria-labelledby="tab-sessions"
+        >
+          <section id="stats-chips" class="chips" aria-label="Сводка по статусам"></section>
+
+          <div class="split">
+            <div class="list">
+              <div class="list-head">
+                <span>сессии</span>
+                <span class="grow"></span>
+                <span class="num" id="list-count">0</span>
+              </div>
+              <div class="list-search">
+                <input
+                  id="search"
+                  class="search"
+                  type="search"
+                  placeholder="поиск по имени или папке…  ( / )"
+                  autocomplete="off"
+                />
+                <button
+                  id="reconnect"
+                  class="icon-btn"
+                  type="button"
+                  title="Переподключиться к хабу и обновить снимок"
+                >
+                  ↻
+                </button>
+              </div>
+              <div class="list-body">
+                <table class="rows">
+                  <!-- Ширины колонок заданы тут: при table-layout: fixed они
+                       берутся из первой строки, а скрытая шапка ширин не несёт. -->
+                  <colgroup>
+                    <col class="g" />
+                    <col />
+                    <col class="r" />
+                  </colgroup>
+                  <thead class="sr-only">
+                    <tr>
+                      <th scope="col">Статус</th>
+                      <th scope="col">Сессия</th>
+                      <th scope="col">Контекст</th>
+                    </tr>
+                  </thead>
+                  <tbody id="rows"></tbody>
+                </table>
+                <div id="empty" class="empty" hidden>
+                  <div class="empty-title">Нет активных сессий</div>
+                  <div class="empty-sub">
+                    Запустите <code>pi</code> в любом терминале, сессия появится
+                    здесь.
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div id="detail" class="detail"></div>
+          </div>
+
+          <div class="statusline">
+            клик выбирает · enter или двойной клик открывает · правый клик по
+            строке даёт действия · j k выбор · / поиск · 1 2 3 вкладки
+          </div>
         </section>
-        <section class="card">
-          <table class="grid">
-            <thead>
-              <tr>
-                <th class="c-dot"></th>
-                <th class="c-name">Сессия</th>
-                <th class="c-status">Статус</th>
-                <th class="c-model">Модель</th>
-                <th class="c-now">Сейчас</th>
-                <th class="c-ctx">Контекст</th>
-                <th class="c-cost">Цена</th>
-                <th class="c-pid">PID</th>
-              </tr>
-            </thead>
-            <tbody id="rows"></tbody>
-          </table>
-          <div id="empty" class="empty" hidden>
-            <div class="empty-title">Нет активных сессий</div>
-            <div class="empty-sub">
-              Запустите <code>pi</code> в любом терминале — сессия появится
-              здесь.
+
+        <section
+          id="view-stats"
+          class="view"
+          role="tabpanel"
+          aria-labelledby="tab-stats"
+          hidden
+        >
+          <div id="stats-loading" class="empty">Собираю статистику по сессиям…</div>
+          <div id="stats-body" hidden>
+            <div id="stats-period-bar" class="period-bar" hidden>
+              <button class="period-btn active" data-period="all" type="button">
+                Всё время
+              </button>
+              <button class="period-btn" data-period="weekday" type="button">
+                По дням недели
+              </button>
+              <button class="period-btn" data-period="month" type="button">
+                По месяцам
+              </button>
+              <span class="grow"></span>
+              <button
+                id="stats-refresh"
+                class="period-btn refresh-btn"
+                type="button"
+                title="Пересобрать статистику мимо кеша"
+              >
+                ↻ обновить
+              </button>
+              <button
+                id="stats-export-csv"
+                class="period-btn export-btn"
+                type="button"
+                title="Экспорт моделей в CSV"
+              >
+                CSV
+              </button>
+              <button
+                id="stats-export-json"
+                class="period-btn export-btn"
+                type="button"
+                title="Экспорт всей статистики в JSON"
+              >
+                JSON
+              </button>
+            </div>
+            <div id="stats-content" class="stats-scroll"></div>
+            <div id="stats-error" class="empty error-state" hidden>
+              Не удалось загрузить статистику, проверьте связь с хабом.
             </div>
           </div>
         </section>
-      </section>
 
-      <section id="view-stats" class="view" hidden>
-        <div id="stats-loading" class="empty">
-          Собираю статистику по сессиям…
-        </div>
-        <div id="stats-body" hidden>
-          <div id="stats-period-bar" class="period-bar" hidden>
-            <button class="period-btn active" data-period="all" type="button">
-              Всё время
-            </button>
-            <button class="period-btn" data-period="weekday" type="button">
-              По дням недели
-            </button>
-            <button class="period-btn" data-period="month" type="button">
-              По месяцам
-            </button>
+        <section
+          id="view-settings"
+          class="view"
+          role="tabpanel"
+          aria-labelledby="tab-settings"
+          hidden
+        >
+          <div class="settings-scroll">
+            <section class="card pad">
+              <h2 class="card-h">Уведомления и звук</h2>
+              <label class="opt">
+                <input id="set-notifications" type="checkbox" />
+                <span>Уведомления при завершении, ошибках и вопросах</span>
+              </label>
+              <label class="opt">
+                <input id="set-sound" type="checkbox" />
+                <span>Системный звук при тех же событиях</span>
+              </label>
+              <p class="opt-sub">
+                Срабатывает только когда окно сессии не в фокусе. Те же
+                переключатели есть в меню трея.
+              </p>
+            </section>
+
+            <section class="card pad">
+              <h2 class="card-h">Стоимость сессий</h2>
+              <label class="opt">
+                <input id="set-show-cost" type="checkbox" />
+                <span>Показывать стоимость сессий и статистику по ценам</span>
+              </label>
+              <label class="opt">
+                <span>Символ валюты</span>
+                <input
+                  id="set-currency"
+                  type="text"
+                  maxlength="4"
+                  class="currency-input"
+                />
+              </label>
+              <label class="opt col">
+                <span>Прайс-лист моделей, цена за 1 млн токенов (JSON)</span>
+                <textarea id="set-prices" class="prices-json" rows="10"></textarea>
+              </label>
+              <p id="prices-error" class="opt-sub error" hidden>
+                Некорректный JSON
+              </p>
+              <p class="opt-sub">
+                Цены используются для расчёта стоимости, когда приложение не
+                получает cost от модели.
+              </p>
+            </section>
+
+            <section class="card pad">
+              <h2 class="card-h">Не беспокоить</h2>
+              <label class="opt">
+                <input id="set-dnd" type="checkbox" />
+                <span>Глушить уведомления и звук в заданные часы</span>
+              </label>
+              <label class="opt">
+                <span>Тишина с</span>
+                <input
+                  id="set-dnd-start"
+                  type="number"
+                  min="0"
+                  max="23"
+                  class="hour-input"
+                />
+                <span>до</span>
+                <input
+                  id="set-dnd-end"
+                  type="number"
+                  min="0"
+                  max="23"
+                  class="hour-input"
+                />
+                <span class="opt-sub-inline"
+                  >час (0-23). Интервал может переходить через полночь.</span
+                >
+              </label>
+            </section>
+
+            <section class="card pad">
+              <h2 class="card-h">Бюджет стоимости</h2>
+              <p class="opt-sub">
+                Работает при включённой опции «Показывать стоимость». Пустое поле
+                значит без лимита.
+              </p>
+              <label class="opt">
+                <span>Дневной лимит</span>
+                <input
+                  id="set-budget-daily"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  class="hour-input"
+                  placeholder="нет"
+                />
+                <span>Месячный лимит</span>
+                <input
+                  id="set-budget-monthly"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  class="hour-input"
+                  placeholder="нет"
+                />
+              </label>
+            </section>
+            <section class="card pad">
+              <h2 class="card-h">Статистика</h2>
+              <p class="opt-sub">
+                Вклад сессии сохраняется в журнал, поэтому цифры остаются и
+                после удаления её файла. Сброс чистит накопленное: дальше
+                считается только то, что лежит на диске сейчас.
+              </p>
+              <div class="opt">
+                <button id="reset-ledger" class="btn" type="button">
+                  Сбросить накопленную историю
+                </button>
+                <span id="reset-ledger-status" class="opt-sub"></span>
+              </div>
+            </section>
           </div>
-          <div id="stats-content"></div>
-        </div>
-      </section>
-
-      <section id="view-settings" class="view" hidden>
-        <section class="card pad">
-          <h2 class="card-h">Уведомления и звук</h2>
-          <label class="opt">
-            <input id="set-notifications" type="checkbox" />
-            <span>Уведомления при завершении, ошибках и вопросах</span>
-          </label>
-          <label class="opt">
-            <input id="set-sound" type="checkbox" />
-            <span>Системный звук при тех же событиях</span>
-          </label>
-          <p class="opt-sub">
-            Срабатывает только когда окно сессии не в фокусе. Настройки также
-            доступны в меню трея.
-          </p>
         </section>
-        <section class="card pad">
-          <h2 class="card-h">Стоимость сессий</h2>
-          <label class="opt">
-            <input id="set-show-cost" type="checkbox" />
-            <span>Показывать стоимость сессий и статистику по ценам</span>
-          </label>
-          <label class="opt">
-            <span>Символ валюты</span>
-            <input id="set-currency" type="text" maxlength="4" class="currency-input" />
-          </label>
-          <label class="opt col">
-            <span>
-              Прайс-лист моделей (цена за 1 млн токенов, JSON)
-            </span>
-            <textarea id="set-prices" class="prices-json" rows="10"></textarea>
-          </label>
-          <p id="prices-error" class="opt-sub error" hidden>
-            Некорректный JSON
-          </p>
-          <p class="opt-sub">
-            Цены используются для расчёта стоимости, когда приложение не
-            получает cost от модели.
-          </p>
-        </section>
-      </section>
+      </main>
     </div>
+    <div id="ctx-menu" class="ctx-menu" hidden role="menu"></div>
+    <script src="shared.js"></script>
     <script src="app.js"></script>
     <script src="stats.js"></script>
   </body>

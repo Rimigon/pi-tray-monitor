@@ -1,7 +1,7 @@
 # Генерация логотипа Pi: скруглённый квадрат с сине-голубым градиентом + белая π.
 # Выход: src-tauri/icons/icon.png (256) и src-tauri/icons/icon.ico (много-размерный).
-[void][System.Reflection.Assembly]::LoadWithPartialName("System.Drawing")
-[void][System.Reflection.Assembly]::LoadWithPartialName("System.Drawing.Drawing2D")
+Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName System.Drawing.Drawing2D
 
 $ErrorActionPreference = 'Stop'
 $ROOT = Split-Path -Parent $PSScriptRoot   # repo root
@@ -51,7 +51,8 @@ function New-Logo([int]$size) {
   $g.DrawString([char]0x03C0, $font, $white, $cx, $cy, $sf)
 
   $g.ResetClip()
-  $font.Dispose(); $brush.Dispose(); $pen.Dispose(); $path.Dispose(); $g.Dispose()
+  $font.Dispose(); $brush.Dispose(); $pen.Dispose(); $path.Dispose()
+  $shadow.Dispose(); $white.Dispose(); $sf.Dispose(); $g.Dispose()
   return $bmp
 }
 

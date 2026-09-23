@@ -136,13 +136,49 @@ impl SessionStore {
                     if thinking_level.is_some() {
                         v.thinking_level = thinking_level;
                     }
-                    v.context_pct = context_pct;
+                    // context_pct / message_count / turn_index обновляем только
+                    // когда событие реально их несёт — иначе расширение, которое
+                    // всегда шлёт null по этим полям, затирало бы последние
+                    // реальные значения при следующем event (см. audit: латент-баг).
+                    // cost/tokens_*/turn_index — это per-message значения, их None
+                    // означает «в этом сообщении не было usage», оставляем как есть.
+                    if context_pct.is_some() {
+                        v.context_pct = context_pct;
+                    }
                     v.cost = cost;
                     v.tokens_in = tokens_in;
                     v.tokens_out = tokens_out;
-                    v.message_count = message_count;
-                    v.turn_index = turn_index;
+                    if message_count.is_some() {
+                        v.message_count = message_count;
+                    }
+                    if turn_index.is_some() {
+                        v.turn_index = turn_index;
+                    }
                     v.last_seen_ms = 0;
+                } else {
+                    // Хаб мог стартовать после session_start расширения —
+                    // события приходят без предварительного Register. Создаём
+                    // минимальный placeholder, чтобы сессия была видна; настоящий
+                    // Register (если придёт) перезапишет его.
+                    let key = session_file.clone();
+                    let view = SessionView {
+                        session_file,
+                        pid: 0,
+                        cwd: String::new(),
+                        session_name: None,
+                        model,
+                        thinking_level,
+                        status,
+                        detail,
+                        context_pct,
+                        cost,
+                        tokens_in,
+                        tokens_out,
+                        message_count,
+                        turn_index,
+                        last_seen_ms: 0,
+                    };
+                    self.sessions.insert(key, view);
                 }
             }
             Report::Heartbeat { session_file } => {
@@ -585,5 +621,64 @@ mod tests {
         let snap = s.snapshot();
         assert_eq!(snap.len(), 1);
         assert_eq!(snap[0].session_file, "/a.jsonl");
+    }
+
+    fn event(sf: &str, status: &str, model: Option<&str>) -> Report {
+        Report::Event {
+            session_file: sf.into(),
+            status: status.into(),
+            detail: None,
+            model: model.map(|m| m.to_string()),
+            thinking_level: None,
+            context_pct: None,
+            cost: None,
+            tokens_in: None,
+            tokens_out: None,
+            message_count: None,
+            turn_index: None,
+        }
+    }
+
+    #[test]
+    fn event_without_register_creates_placeholder() {
+        // Хаб стартовал после session_start расширения: Register не пришёл,
+        // события должны создать минимальный placeholder, чтобы сессия
+        // была видна в списке.
+        let mut s = SessionStore::new();
+        s.handle_report(
+            event("/late.jsonl", "working", Some("openai/gpt-4o")),
+            Instant::now(),
+        );
+        let snap = s.snapshot();
+        assert_eq!(snap.len(), 1);
+        assert_eq!(snap[0].session_file, "/late.jsonl");
+        assert_eq!(snap[0].status, "working");
+        assert_eq!(snap[0].model.as_deref(), Some("openai/gpt-4o"));
+        assert_eq!(snap[0].pid, 0);
+    }
+
+    #[test]
+    fn register_after_placeholder_overwrites() {
+        let mut s = SessionStore::new();
+        s.handle_report(event("/late.jsonl", "working", None), Instant::now());
+        // Позже пришёл настоящий Register — он должен перезаписать placeholder.
+        s.handle_report(
+            Report::Register {
+                session_file: "/late.jsonl".into(),
+                pid: 99,
+                cwd: "/proj".into(),
+                session_name: Some("real".into()),
+                model: Some("openai/gpt-4o".into()),
+                thinking_level: None,
+            },
+            Instant::now(),
+        );
+        let snap = s.snapshot();
+        assert_eq!(snap.len(), 1);
+        assert_eq!(snap[0].pid, 99);
+        assert_eq!(snap[0].session_name.as_deref(), Some("real"));
+        assert_eq!(snap[0].cwd, "/proj");
+        // Register сбрасывает статус в idle и поля метрик в None.
+        assert_eq!(snap[0].status, "idle");
     }
 }

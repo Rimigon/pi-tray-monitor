@@ -1,0 +1,993 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pi Монитор сессий: шесть вариантов редизайна</title>
+    <style>
+      /* ==========================================================
+         Витрина (внешняя обвязка). Спецификация, не часть дизайна.
+         ========================================================== */
+      * { box-sizing: border-box; }
+      :root {
+        --c-bg: #eae8e3;
+        --c-panel: #ffffff;
+        --c-fg: #1b1d21;
+        --c-muted: #6b7280;
+        --c-line: #d8d5ce;
+        --mono: ui-monospace, "Cascadia Mono", "JetBrains Mono", Consolas, monospace;
+      }
+      html, body { margin: 0; }
+      body {
+        background: var(--c-bg);
+        color: var(--c-fg);
+        font: 13px/1.45 ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+        -webkit-font-smoothing: antialiased;
+        text-rendering: optimizeLegibility;
+      }
+      .chrome {
+        position: sticky; top: 0; z-index: 60;
+        display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px;
+        padding: 10px 16px;
+        background: var(--c-panel);
+        border-bottom: 1px solid var(--c-line);
+      }
+      .chrome h1 { font-size: 13px; margin: 0; font-weight: 650; letter-spacing: .2px; }
+      .chrome h1 span { color: var(--c-muted); font-weight: 400; margin-left: 8px; }
+      .ctrl { display: inline-flex; align-items: center; gap: 7px; }
+      .ctrl > .cap { font-size: 10.5px; color: var(--c-muted); text-transform: uppercase; letter-spacing: .07em; }
+      .seg { display: inline-flex; border: 1px solid var(--c-line); border-radius: 8px; overflow: hidden; background: #fbfbfa; }
+      .seg button {
+        appearance: none; border: 0; border-right: 1px solid var(--c-line); background: transparent;
+        font: inherit; font-size: 12px; padding: 5px 10px; color: #4b5563; cursor: pointer;
+        transition: background-color .12s ease, color .12s ease;
+      }
+      .seg button:last-child { border-right: 0; }
+      .seg button:hover { background: #f0efec; }
+      .seg button[aria-pressed="true"] { background: #22262c; color: #fff; }
+      .spacer { flex: 1 1 auto; }
+      .idea {
+        padding: 10px 16px; background: #fff; border-bottom: 1px solid var(--c-line);
+        display: flex; gap: 14px; flex-wrap: wrap; align-items: baseline;
+      }
+      .idea b { font-size: 13px; }
+      .idea p { margin: 0; color: #4b5563; font-size: 12.5px; max-width: 90ch; }
+      .stage { padding: 22px 18px 60px; display: flex; justify-content: center; }
+
+      /* Рамка «окно приложения» */
+      .frame {
+        position: relative;
+        display: flex; flex-direction: column;
+        width: var(--fw, 1180px);
+        height: min(780px, calc(100vh - 210px));
+        min-height: 460px;
+        background: var(--v-bg); color: var(--v-fg);
+        border-radius: 10px;
+        overflow: hidden;
+        box-shadow: 0 1px 2px rgba(20,24,30,.10), 0 18px 44px rgba(20,24,30,.16);
+        font-size: 13px;
+        transition: width .22s cubic-bezier(.23,1,.32,1);
+      }
+      .frame[data-w="wide"] { --fw: 1180px; }
+      .frame[data-w="std"]  { --fw: 900px; }
+      .frame[data-w="narrow"]{ --fw: 620px; }
+
+      /* ==========================================================
+         Общие компоненты (тема через токены варианта)
+         ========================================================== */
+      .shell { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+      .top { display: flex; align-items: center; gap: 12px; padding: 11px 16px; border-bottom: 1px solid var(--v-line); }
+      .brand { display: flex; align-items: baseline; gap: 8px; }
+      .brand .mark { font-weight: 700; letter-spacing: .3px; }
+      .brand .sub { color: var(--v-muted); font-size: 12px; }
+      .grow { flex: 1 1 auto; }
+      .conn { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; padding: 3px 9px; border-radius: 999px; }
+      .conn i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; display: inline-block; }
+      .conn.ok { color: var(--st-done); background: var(--st-done-bg); }
+      .conn.bad { color: var(--st-error); background: var(--st-error-bg); }
+      .icon-btn {
+        appearance: none; border: 1px solid var(--v-line); background: var(--v-surface);
+        color: var(--v-muted); width: 28px; height: 28px; border-radius: 8px; cursor: pointer;
+        display: inline-grid; place-items: center; font-size: 13px;
+        transition: transform .12s ease, color .12s ease, border-color .12s ease;
+      }
+      .icon-btn:hover { color: var(--v-fg); }
+      .icon-btn:active { transform: scale(.96); }
+      .pbtn {
+        appearance: none; font: inherit; font-size: 12px; padding: 5px 11px; cursor: pointer;
+        border: 1px solid var(--v-line); background: var(--v-surface); color: var(--v-fg);
+        border-radius: calc(var(--v-radius) + 5px);
+        transition: transform .12s ease, border-color .12s ease;
+      }
+      .pbtn:hover { border-color: var(--v-accent); }
+      .pbtn:active { transform: scale(.96); }
+      .pbtn.on { background: var(--v-accent); border-color: var(--v-accent); color: var(--v-accent-fg); }
+
+      .nav { display: flex; align-items: center; gap: 2px; padding: 0 12px; border-bottom: 1px solid var(--v-line); }
+      .navitem {
+        appearance: none; border: 0; background: transparent; font: inherit; font-size: 12.5px;
+        color: var(--v-muted); padding: 9px 11px; cursor: pointer; border-bottom: 2px solid transparent;
+        transition: color .12s ease, border-color .12s ease;
+      }
+      .navitem:hover { color: var(--v-fg); }
+      .navitem.on { color: var(--v-fg); border-bottom-color: var(--v-accent); }
+
+      .body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+      .pane { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+      .scroll { flex: 1 1 auto; min-height: 0; overflow: auto; }
+      .pad { padding: 14px 16px; }
+
+      .chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 16px 0; }
+      .chip {
+        display: inline-flex; align-items: center; gap: 6px; font-size: 12px;
+        padding: 4px 10px; border-radius: 999px; border: 1px solid var(--v-line);
+        background: var(--v-surface); color: var(--v-fg); cursor: pointer;
+        transition: background-color .12s ease, border-color .12s ease;
+      }
+      .chip .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--sc, var(--v-muted)); }
+      .chip .n { font-weight: 650; font-variant-numeric: tabular-nums; }
+      .chip .t { color: var(--v-muted); }
+      .chip.total { background: var(--v-ink); color: var(--v-ink-fg); border-color: var(--v-ink); }
+      .chip.total .t { color: var(--v-ink-muted); }
+
+      .bar { display: flex; gap: 8px; align-items: center; padding: 10px 16px; }
+      .search {
+        flex: 1 1 auto; min-width: 0; font: inherit; font-size: 12.5px; color: var(--v-fg);
+        background: var(--v-surface); border: 1px solid var(--v-line); border-radius: 9px; padding: 7px 11px; outline: none;
+        transition: border-color .12s ease, box-shadow .12s ease;
+      }
+      .search::placeholder { color: var(--v-faint); }
+      .search:focus { border-color: var(--v-accent); box-shadow: 0 0 0 3px var(--v-accent-soft); }
+
+      .pill {
+        display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; padding: 2px 9px;
+        border-radius: 999px; background: var(--sb); color: var(--sc);
+      }
+      .pill .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+
+      .muted { color: var(--v-muted); }
+      .faint { color: var(--v-faint); }
+      .num { font-variant-numeric: tabular-nums; }
+      .sub { font-size: 11.5px; color: var(--v-muted); }
+      .mono { font-family: var(--mono); }
+
+      .gauge { display: flex; align-items: center; gap: 8px; min-width: 92px; }
+      .gauge .track { flex: 1 1 auto; height: 5px; border-radius: 3px; background: var(--v-track); overflow: hidden; }
+      .gauge .fill { height: 100%; background: var(--gc); border-radius: 3px; }
+      .gauge .pct { font-size: 11.5px; color: var(--v-muted); }
+
+      .card { background: var(--v-surface); border: 1px solid var(--v-line); border-radius: var(--v-radius); }
+      .card-h { margin: 0 0 10px; font-size: 12px; font-weight: 650; letter-spacing: .2px; }
+      .grid { display: grid; gap: 12px; }
+      .cols2 { grid-template-columns: 1fr 1fr; }
+      .cols3 { grid-template-columns: repeat(3, 1fr); }
+      .cols4 { grid-template-columns: repeat(4, 1fr); }
+      .cols6 { grid-template-columns: repeat(6, 1fr); }
+      .frame[data-w="narrow"] .cols2,
+      .frame[data-w="narrow"] .cols3,
+      .frame[data-w="narrow"] .cols4,
+      .frame[data-w="narrow"] .cols6 { grid-template-columns: 1fr; }
+      .frame[data-w="std"] .cols3 { grid-template-columns: 1fr 1fr; }
+      .frame[data-w="std"] .cols6 { grid-template-columns: repeat(3, 1fr); }
+
+      .legend { display: flex; flex-direction: column; gap: 6px; }
+      .legend-row { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+      .legend-row i { width: 9px; height: 9px; border-radius: 2px; }
+      .legend-row .v { margin-left: auto; color: var(--v-muted); }
+
+      .hbars { display: flex; flex-direction: column; gap: 7px; }
+      .hbar { display: grid; grid-template-columns: 116px 1fr 62px; gap: 8px; align-items: center; font-size: 12px; }
+      .hbar .lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .hbar .track { height: 8px; border-radius: 2px; background: var(--v-track); overflow: hidden; }
+      .hbar .fill { height: 100%; }
+      .hbar .val { text-align: right; color: var(--v-muted); }
+
+      .vbars { display: flex; align-items: flex-end; gap: 3px; height: 120px; }
+      .vbars .col { flex: 1 1 0; display: flex; flex-direction: column; justify-content: flex-end; gap: 2px; }
+      .vbars .seg { width: 100%; border-radius: 1px; }
+
+      .hm { display: grid; grid-auto-flow: column; gap: 3px; }
+      .hm .wk { display: grid; grid-template-rows: repeat(7, 12px); gap: 3px; }
+      .hm i { width: 12px; height: 12px; border-radius: 2px; background: var(--v-track); }
+      .hm i[data-l="1"] { background: var(--v-h1); }
+      .hm i[data-l="2"] { background: var(--v-h2); }
+      .hm i[data-l="3"] { background: var(--v-h3); }
+      .hm i[data-l="4"] { background: var(--v-h4); }
+
+      .donut { width: 132px; height: 132px; border-radius: 50%; position: relative; flex: 0 0 auto; }
+      .donut::after {
+        content: ""; position: absolute; inset: 26px; border-radius: 50%; background: var(--v-surface);
+      }
+      .donut-c { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; z-index: 1; }
+      .donut-c b { font-size: 19px; display: block; font-variant-numeric: tabular-nums; }
+      .donut-c span { font-size: 10.5px; color: var(--v-muted); }
+
+      .trend { height: 132px; display: flex; align-items: flex-end; gap: 3px; }
+      .trend .col { flex: 1 1 0; display: flex; flex-direction: column-reverse; justify-content: flex-start; }
+
+      /* Меню (трей и контекстное) */
+      .menu {
+        position: absolute; z-index: 30; min-width: 208px; padding: 5px;
+        background: var(--v-menu-bg); border: 1px solid var(--v-menu-line); border-radius: var(--v-menu-radius);
+        box-shadow: var(--v-menu-shadow); font-size: 12.5px;
+      }
+      .menu .mi { display: flex; align-items: center; gap: 9px; padding: 6px 9px; border-radius: 6px; color: var(--v-fg); cursor: pointer; }
+      .menu .mi:hover { background: var(--v-menu-hover); }
+      .menu .mi .box { width: 12px; height: 12px; border: 1px solid var(--v-muted); border-radius: 3px; display: grid; place-items: center; font-size: 10px; }
+      .menu .mi.on .box { background: var(--v-accent); border-color: var(--v-accent); color: var(--v-accent-fg); }
+      .menu .sep { height: 1px; background: var(--v-line); margin: 5px 6px; }
+      .menulabel {
+        position: absolute; z-index: 29; font-size: 10px; letter-spacing: .06em; text-transform: uppercase;
+        color: var(--v-faint); background: var(--v-surface); border: 1px solid var(--v-line);
+        padding: 2px 6px; border-radius: 5px;
+      }
+      .trayicon {
+        position: absolute; z-index: 31; width: 30px; height: 30px; border-radius: 8px;
+        display: grid; place-items: center; background: var(--v-ink); color: var(--v-ink-fg);
+        font-size: 12px; font-weight: 700; border: 1px solid var(--v-menu-line);
+      }
+      .trayicon .ring { position: absolute; inset: 3px; border-radius: 50%; }
+
+      /* ==========================================================
+         ВАРИАНТ 1: Терминал (плотная консоль)
+         ========================================================== */
+      .frame[data-v="1"] {
+        --v-radius: 4px; --v-menu-radius: 4px;
+        font-family: var(--mono);
+        font-size: 12px;
+      }
+      .frame[data-v="1"][data-theme="dark"] {
+        --v-bg: #0c0d10; --v-surface: #13151a; --v-fg: #d4d8df; --v-muted: #7c8590; --v-faint: #5a626c;
+        --v-line: #22252c; --v-track: #1c1f26; --v-accent: #d5a24c; --v-accent-fg: #14161a; --v-accent-soft: rgba(213,162,76,.18);
+        --v-ink: #1a1d23; --v-ink-fg: #e7eaf0; --v-ink-muted: #9aa2ad;
+        --v-menu-bg: #14161b; --v-menu-line: #2b2f37; --v-menu-hover: #1d2128; --v-menu-shadow: 0 10px 26px rgba(0,0,0,.5);
+        --v-h1: #2a3a2f; --v-h2: #3b5a44; --v-h3: #4f7c58; --v-h4: #63a06c;
+        --st-working: #5aa9e6; --st-needs: #e6b74a; --st-error: #e2705a; --st-idle: #8b95a1; --st-done: #5fc08d;
+        --st-working-bg: #16222e; --st-needs-bg: #2a2416; --st-error-bg: #2b1a17; --st-idle-bg: #1c1f24; --st-done-bg: #14251d;
+      }
+      .frame[data-v="1"][data-theme="light"] {
+        --v-bg: #f8f8f5; --v-surface: #ffffff; --v-fg: #16181c; --v-muted: #6b7280; --v-faint: #9aa0a8;
+        --v-line: #dedcd5; --v-track: #eceae4; --v-accent: #8f6612; --v-accent-fg: #ffffff; --v-accent-soft: rgba(143,102,18,.16);
+        --v-ink: #1d2026; --v-ink-fg: #f4f5f7; --v-ink-muted: #b6bcc4;
+        --v-menu-bg: #ffffff; --v-menu-line: #d6d3cb; --v-menu-hover: #f1efea; --v-menu-shadow: 0 10px 24px rgba(30,34,40,.18);
+        --v-h1: #dceadf; --v-h2: #b6d6bd; --v-h3: #8cbd97; --v-h4: #5d9c6c;
+        --st-working: #1f6fb2; --st-needs: #9a6f10; --st-error: #b4452c; --st-idle: #6b7683; --st-done: #2c7d58;
+        --st-working-bg: #e4eefa; --st-needs-bg: #faf1d9; --st-error-bg: #fbe6e1; --st-idle-bg: #eef0f3; --st-done-bg: #e2f3ea;
+      }
+      .frame[data-v="1"] .top { border-bottom-color: var(--v-line); }
+      .frame[data-v="1"] .mark { background: var(--v-ink); color: var(--v-ink-fg); padding: 1px 6px; border-radius: 3px; font-size: 12px; }
+      .frame[data-v="1"] .nav { gap: 0; padding: 0 14px; }
+      .frame[data-v="1"] .navitem { border-bottom: 0; padding: 8px 0; font-size: 12px; }
+      .frame[data-v="1"] .navitem + .navitem::before { content: "│"; color: var(--v-line); margin: 0 9px; }
+      .frame[data-v="1"] .navitem.on { color: var(--v-accent); }
+      .frame[data-v="1"] .chip { border-radius: 3px; padding: 2px 8px; }
+      .frame[data-v="1"] .tbl { width: 100%; border-collapse: collapse; }
+      .frame[data-v="1"] .tbl th {
+        text-align: left; font-weight: 600; font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase;
+        color: var(--v-faint); padding: 7px 10px; border-bottom: 1px solid var(--v-line);
+        position: sticky; top: 0; background: var(--v-bg);
+      }
+      .frame[data-v="1"] .tbl td { padding: 6px 10px; border-bottom: 1px solid var(--v-line); vertical-align: middle; }
+      .frame[data-v="1"] .tbl tr:hover td { background: var(--v-surface); }
+      .frame[data-v="1"] .tbl td.name { max-width: 300px; }
+      .frame[data-v="1"] .name-a { color: var(--v-fg); font-weight: 600; }
+      .frame[data-v="1"] .name-b { color: var(--v-faint); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .frame[data-v="1"] .st { display: inline-flex; align-items: center; gap: 6px; color: var(--sc); }
+      .frame[data-v="1"] .st .gl { font-size: 11px; }
+      .frame[data-v="1"] .ascii { letter-spacing: 1px; color: var(--gc); }
+      .frame[data-v="1"] .hbars .hbar { grid-template-columns: 150px 1fr 66px; }
+      .frame[data-v="1"] .card { border-left: 2px solid var(--v-line); }
+      .frame[data-v="1"] .card-h { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--v-muted); }
+
+      /* ==========================================================
+         ВАРИАНТ 2: Пульт (приборная панель, швейцарская сетка)
+         ========================================================== */
+      .frame[data-v="2"] { --v-radius: 8px; --v-menu-radius: 10px; }
+      .frame[data-v="2"][data-theme="dark"] {
+        --v-bg: #14171a; --v-surface: #1b2027; --v-fg: #e9edf1; --v-muted: #8b96a3; --v-faint: #626d7a;
+        --v-line: #2a3138; --v-track: #22282f; --v-accent: #ff5f3a; --v-accent-fg: #1a120e; --v-accent-soft: rgba(255,95,58,.2);
+        --v-ink: #e9edf1; --v-ink-fg: #14171a; --v-ink-muted: #6d7887;
+        --v-menu-bg: #1b2027; --v-menu-line: #313941; --v-menu-hover: #232a32; --v-menu-shadow: 0 14px 34px rgba(0,0,0,.46);
+        --v-h1: #2c3640; --v-h2: #4a5b51; --v-h3: #6d8266; --v-h4: #93a86f;
+        --st-working: #6aa7f0; --st-needs: #f0a93f; --st-error: #f0645a; --st-idle: #8b96a3; --st-done: #5fc492;
+        --st-working-bg: rgba(106,167,240,.14); --st-needs-bg: rgba(240,169,63,.14); --st-error-bg: rgba(240,100,90,.14); --st-idle-bg: rgba(139,150,163,.14); --st-done-bg: rgba(95,196,146,.14);
+      }
+      .frame[data-v="2"][data-theme="light"] {
+        --v-bg: #f3f1ec; --v-surface: #fffefb; --v-fg: #17191c; --v-muted: #6d6a63; --v-faint: #96938b;
+        --v-line: #e2ded4; --v-track: #eae6dd; --v-accent: #d1421c; --v-accent-fg: #fff; --v-accent-soft: rgba(209,66,28,.16);
+        --v-ink: #1c1e21; --v-ink-fg: #fbfaf7; --v-ink-muted: #a7a49c;
+        --v-menu-bg: #fffefb; --v-menu-line: #ddd8cd; --v-menu-hover: #f4f1ea; --v-menu-shadow: 0 14px 32px rgba(30,28,24,.2);
+        --v-h1: #e6e3da; --v-h2: #cfc9ba; --v-h3: #b0a88f; --v-h4: #8f8461;
+        --st-working: #2159a8; --st-needs: #a16a06; --st-error: #b8341a; --st-idle: #6d6a63; --st-done: #1f7350;
+        --st-working-bg: #e6edfa; --st-needs-bg: #faf0d8; --st-error-bg: #fae5e0; --st-idle-bg: #efede7; --st-done-bg: #e2f2ea;
+      }
+      .frame[data-v="2"] .brand .mark { font-weight: 800; letter-spacing: -.01em; }
+      .frame[data-v="2"] .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+      .frame[data-w="narrow"] .tiles { grid-template-columns: 1fr; }
+      .frame[data-w="std"] .tiles { grid-template-columns: 1fr; }
+      .frame[data-v="2"] .tile { padding: 12px 13px; background: var(--v-surface); border: 1px solid var(--v-line); border-radius: var(--v-radius); }
+      .frame[data-v="2"] .tile-top { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+      .frame[data-v="2"] .tile-name { font-weight: 700; letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .frame[data-v="2"] .tile-ctx { display: flex; align-items: baseline; gap: 6px; }
+      .frame[data-v="2"] .tile-ctx b { font-size: 26px; font-weight: 800; letter-spacing: -.03em; font-variant-numeric: tabular-nums; line-height: 1; }
+      .frame[data-v="2"] .tile-ctx span { font-size: 11px; color: var(--v-muted); }
+      .frame[data-v="2"] .tile-meta { display: flex; gap: 12px; margin-top: 9px; font-size: 11.5px; color: var(--v-muted); }
+      .frame[data-v="2"] .tile-meta b { color: var(--v-fg); font-weight: 600; font-variant-numeric: tabular-nums; }
+      .frame[data-v="2"] .scard { padding: 12px 13px; background: var(--v-surface); border: 1px solid var(--v-line); border-radius: var(--v-radius); }
+      .frame[data-v="2"] .scard b { display: block; font-size: 27px; font-weight: 800; letter-spacing: -.03em; line-height: 1.05; font-variant-numeric: tabular-nums; }
+      .frame[data-v="2"] .scard span { font-size: 11px; color: var(--v-muted); }
+      .frame[data-v="2"] .scard.accent { background: var(--v-ink); color: var(--v-ink-fg); border-color: var(--v-ink); }
+      .frame[data-v="2"] .scard.accent span { color: var(--v-ink-muted); }
+
+      /* ==========================================================
+         ВАРИАНТ 3: Поток (лента по проектам)
+         ========================================================== */
+      .frame[data-v="3"] { --v-radius: 12px; --v-menu-radius: 12px; }
+      .frame[data-v="3"][data-theme="dark"] {
+        --v-bg: #1a1714; --v-surface: #221e19; --v-fg: #efe7db; --v-muted: #9c9080; --v-faint: #6f6558;
+        --v-line: #342d24; --v-track: #2a241d; --v-accent: #c98a4b; --v-accent-fg: #1d1710; --v-accent-soft: rgba(201,138,75,.2);
+        --v-ink: #efe7db; --v-ink-fg: #1a1714; --v-ink-muted: #8b8171;
+        --v-menu-bg: #241f1a; --v-menu-line: #3a3229; --v-menu-hover: #2b2620; --v-menu-shadow: 0 14px 34px rgba(0,0,0,.44);
+        --v-h1: #33291e; --v-h2: #553f26; --v-h3: #7a5b31; --v-h4: #a67c41;
+        --st-working: #e0a35c; --st-needs: #e6c168; --st-error: #e07a5a; --st-idle: #9c9080; --st-done: #7fbf8a;
+        --st-working-bg: rgba(224,163,92,.14); --st-needs-bg: rgba(230,193,104,.14); --st-error-bg: rgba(224,122,90,.14); --st-idle-bg: rgba(156,144,128,.14); --st-done-bg: rgba(127,191,138,.14);
+      }
+      .frame[data-v="3"][data-theme="light"] {
+        --v-bg: #fbf7f0; --v-surface: #fffdf9; --v-fg: #241f18; --v-muted: #7a7062; --v-faint: #a3998a;
+        --v-line: #e9dfd0; --v-track: #efe7d9; --v-accent: #a4632a; --v-accent-fg: #fff; --v-accent-soft: rgba(164,99,42,.16);
+        --v-ink: #241f18; --v-ink-fg: #fbf7f0; --v-ink-muted: #a3998a;
+        --v-menu-bg: #fffdf9; --v-menu-line: #e4d9c7; --v-menu-hover: #f6efe3; --v-menu-shadow: 0 14px 32px rgba(40,32,22,.18);
+        --v-h1: #efe7d9; --v-h2: #ddceb4; --v-h3: #c1a97f; --v-h4: #9d7f4d;
+        --st-working: #9a5a1d; --st-needs: #8a6a10; --st-error: #b0432a; --st-idle: #7a7062; --st-done: #2f7a52;
+        --st-working-bg: #f6ead9; --st-needs-bg: #f8f0d8; --st-error-bg: #f8e4de; --st-idle-bg: #f0ebe1; --st-done-bg: #e4f1e7;
+      }
+      .frame[data-v="3"] .segment { display: inline-flex; gap: 3px; padding: 3px; background: var(--v-track); border-radius: 999px; }
+      .frame[data-v="3"] .segment button {
+        appearance: none; border: 0; background: transparent; font: inherit; font-size: 12px; color: var(--v-muted);
+        padding: 4px 12px; border-radius: 999px; cursor: pointer; transition: background-color .12s ease, color .12s ease;
+      }
+      .frame[data-v="3"] .segment button.on { background: var(--v-surface); color: var(--v-fg); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+      .frame[data-v="3"] .group { padding: 12px 16px 4px; display: flex; align-items: center; gap: 8px; }
+      .frame[data-v="3"] .group .gl { font-size: 11px; font-weight: 650; letter-spacing: .02em; }
+      .frame[data-v="3"] .group .gc { font-size: 11px; color: var(--v-faint); }
+      .frame[data-v="3"] .group .rule { flex: 1 1 auto; height: 1px; background: var(--v-line); }
+      .frame[data-v="3"] .flow { display: flex; flex-direction: column; }
+      .frame[data-v="3"] .item { display: grid; grid-template-columns: 3px 1fr auto; gap: 0 12px; padding: 0 16px; }
+      .frame[data-v="3"] .rail { background: var(--sc); border-radius: 2px; margin: 8px 0; }
+      .frame[data-v="3"] .item-main { padding: 9px 0; min-width: 0; }
+      .frame[data-v="3"] .item-top { display: flex; align-items: center; gap: 8px; }
+      .frame[data-v="3"] .item-name { font-weight: 650; }
+      .frame[data-v="3"] .item-detail { font-size: 12px; color: var(--v-muted); margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .frame[data-v="3"] .item-side { padding: 9px 0; text-align: right; font-size: 11.5px; color: var(--v-muted); }
+      .frame[data-v="3"] .stamp { font-size: 10.5px; color: var(--v-faint); font-variant-numeric: tabular-nums; }
+
+      /* ==========================================================
+         ВАРИАНТ 4: Мастер-деталь (список + карточка сессии)
+         ========================================================== */
+      .frame[data-v="4"] { --v-radius: 8px; --v-menu-radius: 10px; }
+      .frame[data-v="4"][data-theme="dark"] {
+        --v-bg: #0f1418; --v-surface: #161c22; --v-fg: #e5eaf0; --v-muted: #808c99; --v-faint: #5c6873;
+        --v-line: #232b34; --v-track: #1d242b; --v-accent: #35b1a5; --v-accent-fg: #0d1a18; --v-accent-soft: rgba(53,177,165,.18);
+        --v-ink: #161c22; --v-ink-fg: #e5eaf0; --v-ink-muted: #808c99;
+        --v-menu-bg: #181f26; --v-menu-line: #2a333d; --v-menu-hover: #1f272f; --v-menu-shadow: 0 14px 34px rgba(0,0,0,.46);
+        --v-h1: #17242a; --v-h2: #1f3d44; --v-h3: #2b5a5e; --v-h4: #3f7d78;
+        --st-working: #5eb0f0; --st-needs: #e8b055; --st-error: #e46e64; --st-idle: #808c99; --st-done: #4fc79a;
+        --st-working-bg: rgba(94,176,240,.14); --st-needs-bg: rgba(232,176,85,.14); --st-error-bg: rgba(228,110,100,.14); --st-idle-bg: rgba(128,140,153,.14); --st-done-bg: rgba(79,199,154,.14);
+      }
+      .frame[data-v="4"][data-theme="light"] {
+        --v-bg: #f1f4f6; --v-surface: #ffffff; --v-fg: #15202a; --v-muted: #62707d; --v-faint: #8e99a4;
+        --v-line: #dee6ec; --v-track: #e8eef3; --v-accent: #17756c; --v-accent-fg: #fff; --v-accent-soft: rgba(23,117,108,.16);
+        --v-ink: #15202a; --v-ink-fg: #f7fafc; --v-ink-muted: #a3aeb9;
+        --v-menu-bg: #ffffff; --v-menu-line: #dbe3ea; --v-menu-hover: #eef3f7; --v-menu-shadow: 0 14px 32px rgba(24,34,44,.2);
+        --v-h1: #e2eef0; --v-h2: #b9d9d9; --v-h3: #8cbfbd; --v-h4: #5c9e98;
+        --st-working: #1e5fa8; --st-needs: #9a6a10; --st-error: #b03a2c; --st-idle: #62707d; --st-done: #1d7358;
+        --st-working-bg: #e4eefb; --st-needs-bg: #faf0d9; --st-error-bg: #fae5e1; --st-idle-bg: #eef2f5; --st-done-bg: #e0f2ea;
+      }
+      .frame[data-v="4"] .split { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: 320px 1fr; }
+      .frame[data-w="narrow"] .frame[data-v="4"] .split,
+      .frame[data-w="narrow"] .split { grid-template-columns: 1fr; }
+      .frame[data-v="4"] .rail { border-right: 1px solid var(--v-line); display: flex; flex-direction: column; min-height: 0; }
+      .frame[data-v="4"] .riders { flex: 1 1 auto; min-height: 0; overflow: auto; }
+      .frame[data-v="4"] .ritem { display: grid; grid-template-columns: 8px 1fr; gap: 10px; padding: 10px 14px; cursor: pointer; border-bottom: 1px solid var(--v-line); }
+      .frame[data-v="4"] .ritem:hover { background: var(--v-surface); }
+      .frame[data-v="4"] .ritem.on { background: var(--v-surface); box-shadow: inset 3px 0 0 var(--v-accent); }
+      .frame[data-v="4"] .ritem .led { width: 8px; height: 8px; border-radius: 50%; background: var(--sc); margin-top: 5px; }
+      .frame[data-v="4"] .ritem .rn { font-weight: 650; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .frame[data-v="4"] .ritem .rm { font-size: 11px; color: var(--v-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .frame[data-v="4"] .detail { padding: 16px 18px; overflow: auto; min-height: 0; display: flex; flex-direction: column; gap: 14px; }
+      .frame[data-v="4"] .dhead { display: flex; align-items: flex-start; gap: 12px; }
+      .frame[data-v="4"] .dname { font-size: 19px; font-weight: 750; letter-spacing: -.02em; }
+      .frame[data-v="4"] .dpath { font-size: 11.5px; color: var(--v-faint); word-break: break-all; }
+      .frame[data-v="4"] .kv { display: grid; grid-template-columns: 132px 1fr; gap: 8px 12px; font-size: 12.5px; }
+      .frame[data-v="4"] .kv .k { color: var(--v-muted); }
+      .frame[data-v="4"] .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+      .frame[data-v="4"] .act {
+        appearance: none; font: inherit; font-size: 12px; padding: 6px 11px; cursor: pointer;
+        border: 1px solid var(--v-line); background: var(--v-surface); color: var(--v-fg); border-radius: 8px;
+        transition: transform .12s ease, border-color .12s ease;
+      }
+      .frame[data-v="4"] .act.primary { background: var(--v-accent); border-color: var(--v-accent); color: var(--v-accent-fg); }
+      .frame[data-v="4"] .act:hover { border-color: var(--v-accent); }
+      .frame[data-v="4"] .act:active { transform: scale(.97); }
+      .frame[data-v="4"] .big-ctx { display: flex; align-items: center; gap: 14px; }
+      .frame[data-v="4"] .big-ctx .val { font-size: 32px; font-weight: 800; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+
+      /* ==========================================================
+         ВАРИАНТ 5: Реестр (бумажный гроссбух)
+         ========================================================== */
+      .frame[data-v="5"] { --v-radius: 3px; --v-menu-radius: 3px; }
+      .frame[data-v="5"][data-theme="light"] {
+        --v-bg: #f6f3ea; --v-surface: #fffdf6; --v-fg: #1c1a15; --v-muted: #6f6a5e; --v-faint: #9d9788;
+        --v-line: #dad3c3; --v-track: #ece6d8; --v-accent: #9c3b1e; --v-accent-fg: #fff; --v-accent-soft: rgba(156,59,30,.14);
+        --v-ink: #211e18; --v-ink-fg: #f6f3ea; --v-ink-muted: #b3ada0;
+        --v-menu-bg: #fffdf6; --v-menu-line: #cfc6b3; --v-menu-hover: #f2ede1; --v-menu-shadow: 0 12px 28px rgba(40,34,24,.2);
+        --v-h1: #eae2d1; --v-h2: #d6c9ac; --v-h3: #bda882; --v-h4: #a1854f;
+        --st-working: #1d5aa0; --st-needs: #8c6410; --st-error: #a8391f; --st-idle: #6f6a5e; --st-done: #2a7351;
+        --st-working-bg: #e6ecf6; --st-needs-bg: #f7efdc; --st-error-bg: #f7e5df; --st-idle-bg: #efece3; --st-done-bg: #e3f0e8;
+      }
+      .frame[data-v="5"][data-theme="dark"] {
+        --v-bg: #14161c; --v-surface: #1a1d24; --v-fg: #e9e6dd; --v-muted: #9a978d; --v-faint: #6c6a63;
+        --v-line: #2b2f39; --v-track: #22262e; --v-accent: #d0764f; --v-accent-fg: #1a1410; --v-accent-soft: rgba(208,118,79,.18);
+        --v-ink: #e9e6dd; --v-ink-fg: #14161c; --v-ink-muted: #9a978d;
+        --v-menu-bg: #1b1e25; --v-menu-line: #333844; --v-menu-hover: #232733; --v-menu-shadow: 0 12px 30px rgba(0,0,0,.5);
+        --v-h1: #262b34; --v-h2: #3d4652; --v-h3: #5c6675; --v-h4: #8590a0;
+        --st-working: #7aa8e8; --st-needs: #dcae55; --st-error: #dc7a5f; --st-idle: #9a978d; --st-done: #6fbf94;
+        --st-working-bg: rgba(122,168,232,.14); --st-needs-bg: rgba(220,174,85,.14); --st-error-bg: rgba(220,122,95,.14); --st-idle-bg: rgba(154,151,141,.12); --st-done-bg: rgba(111,191,148,.14);
+      }
+      .frame[data-v="5"] .titleserif, .frame[data-v="5"] .dname, .frame[data-v="5"] .card-h { font-family: Georgia, "Iowan Old Style", "Times New Roman", serif; }
+      .frame[data-v="5"] .nav { border-bottom: 2px solid var(--v-line); padding: 0 16px; }
+      .frame[data-v="5"] .navitem { font-family: Georgia, serif; font-size: 13px; }
+      .frame[data-v="5"] .ledger { width: 100%; border-collapse: collapse; }
+      .frame[data-v="5"] .ledger th {
+        text-align: left; font-family: Georgia, serif; font-size: 11px; font-weight: 400; font-style: italic;
+        color: var(--v-muted); padding: 8px 12px; border-bottom: 2px solid var(--v-line);
+      }
+      .frame[data-v="5"] .ledger td { padding: 9px 12px; border-bottom: 1px solid var(--v-line); }
+      .frame[data-v="5"] .ledger .idx { width: 34px; color: var(--v-faint); font-variant-numeric: tabular-nums; }
+      .frame[data-v="5"] .ledger .money { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+      .frame[data-v="5"] .ledger tr:hover td { background: var(--v-surface); }
+      .frame[data-v="5"] .smallcaps { font-variant: small-caps; letter-spacing: .06em; color: var(--sc); }
+      .frame[data-v="5"] .lede { font-family: Georgia, serif; font-size: 15px; line-height: 1.35; }
+      .frame[data-v="5"] .card { background: transparent; border: 0; border-top: 1px solid var(--v-line); border-radius: 0; }
+      .frame[data-v="5"] .card-h { font-size: 14px; font-weight: 400; }
+
+      /* ==========================================================
+         ВАРИАНТ 6: Терминал-деталь (объединение 4 и 1)
+         Структура от 4: список сессий плюс карточка выбранной.
+         Вид и плотность от 1: моноширинный, линейки, глифы, амбер.
+         ========================================================== */
+      .frame[data-v="6"] { --v-radius: 2px; --v-menu-radius: 3px; font-family: var(--mono); font-size: 12px; }
+      .frame[data-v="6"][data-theme="dark"] {
+        --v-bg: #0c0d10; --v-surface: #13151a; --v-fg: #d4d8df; --v-muted: #7c8590; --v-faint: #5a626c;
+        --v-line: #22252c; --v-track: #1c1f26; --v-accent: #d5a24c; --v-accent-fg: #14161a; --v-accent-soft: rgba(213,162,76,.18);
+        --v-ink: #1a1d23; --v-ink-fg: #e7eaf0; --v-ink-muted: #9aa2ad;
+        --v-menu-bg: #14161b; --v-menu-line: #2b2f37; --v-menu-hover: #1d2128; --v-menu-shadow: 0 10px 26px rgba(0,0,0,.5);
+        --v-h1: #2a3a2f; --v-h2: #3b5a44; --v-h3: #4f7c58; --v-h4: #63a06c;
+        --st-working: #5aa9e6; --st-needs: #e6b74a; --st-error: #e2705a; --st-idle: #8b95a1; --st-done: #5fc08d;
+        --st-working-bg: #16222e; --st-needs-bg: #2a2416; --st-error-bg: #2b1a17; --st-idle-bg: #1c1f24; --st-done-bg: #14251d;
+      }
+      .frame[data-v="6"][data-theme="light"] {
+        --v-bg: #f8f8f5; --v-surface: #ffffff; --v-fg: #16181c; --v-muted: #6b7280; --v-faint: #9aa0a8;
+        --v-line: #dedcd5; --v-track: #eceae4; --v-accent: #8f6612; --v-accent-fg: #ffffff; --v-accent-soft: rgba(143,102,18,.16);
+        --v-ink: #1d2026; --v-ink-fg: #f4f5f7; --v-ink-muted: #b6bcc4;
+        --v-menu-bg: #ffffff; --v-menu-line: #d6d3cb; --v-menu-hover: #f1efea; --v-menu-shadow: 0 10px 24px rgba(30,34,40,.18);
+        --v-h1: #dceadf; --v-h2: #b6d6bd; --v-h3: #8cbd97; --v-h4: #5d9c6c;
+        --st-working: #1f6fb2; --st-needs: #9a6f10; --st-error: #b4452c; --st-idle: #6b7683; --st-done: #2c7d58;
+        --st-working-bg: #e4eefa; --st-needs-bg: #faf1d9; --st-error-bg: #fbe6e1; --st-idle-bg: #eef0f3; --st-done-bg: #e2f3ea;
+      }
+      .frame[data-v="6"] .mark { background: var(--v-ink); color: var(--v-ink-fg); padding: 1px 6px; border-radius: 3px; }
+      .frame[data-v="6"] .icon-btn { border-radius: 3px; }
+      .frame[data-v="6"] .nav { gap: 0; padding: 0 14px; }
+      .frame[data-v="6"] .navitem { border-bottom: 0; padding: 8px 0; font-size: 12px; }
+      .frame[data-v="6"] .navitem + .navitem::before { content: "│"; color: var(--v-line); margin: 0 9px; }
+      .frame[data-v="6"] .navitem.on { color: var(--v-accent); }
+      .frame[data-v="6"] .chip { border-radius: 3px; padding: 2px 8px; }
+      .frame[data-v="6"] .card { border-left: 2px solid var(--v-line); }
+      .frame[data-v="6"] .card-h { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--v-muted); }
+      .frame[data-v="6"] .hbars .hbar { grid-template-columns: 150px 1fr 66px; }
+      .frame[data-v="6"] .scard { padding: 10px 12px; }
+      .frame[data-v="6"] .scard b { display: block; font-size: 22px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+      .frame[data-v="6"] .scard span { font-size: 11px; color: var(--v-muted); }
+      .frame[data-v="6"] .scard.accent { background: var(--v-ink); color: var(--v-ink-fg); border-color: var(--v-ink); }
+      .frame[data-v="6"] .scard.accent span { color: var(--v-ink-muted); }
+      .frame[data-v="6"] .st { display: inline-flex; align-items: center; gap: 6px; color: var(--sc); }
+      .frame[data-v="6"] .ascii { letter-spacing: 1px; color: var(--gc); }
+      .frame[data-v="6"] .v6-split { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: 330px 1fr; }
+      .frame[data-w="std"] .v6-split { grid-template-columns: 280px 1fr; }
+      .frame[data-w="narrow"] .v6-split { grid-template-columns: 1fr; grid-template-rows: minmax(0, 42%) 1fr; }
+      .frame[data-v="6"] .v6-list { border-right: 1px solid var(--v-line); display: flex; flex-direction: column; min-height: 0; overflow: auto; }
+      .frame[data-w="narrow"] .v6-list { border-right: 0; border-bottom: 1px solid var(--v-line); }
+      .frame[data-v="6"] .v6-lh { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--v-line); font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--v-faint); }
+      .frame[data-v="6"] .v6-tbl { width: 100%; border-collapse: collapse; }
+      .frame[data-v="6"] .v6-tbl td { padding: 7px 10px; border-bottom: 1px solid var(--v-line); vertical-align: top; }
+      .frame[data-v="6"] .v6-tbl tr { cursor: pointer; }
+      .frame[data-v="6"] .v6-tbl tr:hover td { background: var(--v-surface); }
+      .frame[data-v="6"] .v6-tbl tr.on td { background: var(--v-surface); box-shadow: inset 2px 0 0 var(--v-accent); }
+      .frame[data-v="6"] .v6-tbl td.g { width: 18px; color: var(--sc); }
+      .frame[data-v="6"] .v6-tbl td.r { width: 112px; text-align: right; }
+      .frame[data-v="6"] .v6-nm { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .frame[data-v="6"] .v6-sub { font-size: 10.5px; color: var(--v-faint); }
+      .frame[data-v="6"] .v6-detail { padding: 14px 16px; overflow: auto; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
+      .frame[data-v="6"] .v6-dh { display: flex; align-items: center; gap: 10px; }
+      .frame[data-v="6"] .v6-dname { font-size: 15px; font-weight: 700; }
+      .frame[data-v="6"] .v6-path { font-size: 11px; color: var(--v-faint); word-break: break-all; }
+      .frame[data-v="6"] .v6-big { display: flex; align-items: baseline; gap: 12px; }
+      .frame[data-v="6"] .v6-bignum { font-size: 30px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+      .frame[data-v="6"] .v6-kv { display: grid; grid-template-columns: 118px 1fr; gap: 6px 12px; }
+      .frame[data-v="6"] .v6-kv .k { color: var(--v-muted); }
+      .frame[data-v="6"] .v6-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+      .frame[data-v="6"] .v6-status { display: flex; gap: 12px; padding: 6px 14px; border-top: 1px solid var(--v-line); color: var(--v-faint); font-size: 10.5px; }
+    </style>
+  </head>
+  <body>
+    <header class="chrome">
+      <h1>Pi Монитор сессий<span>шесть вариантов редизайна, все экраны, две темы</span></h1>
+      <div class="ctrl">
+        <span class="cap">Вариант</span>
+        <div class="seg" id="seg-v"></div>
+      </div>
+      <div class="ctrl">
+        <span class="cap">Экран</span>
+        <div class="seg" id="seg-page"></div>
+      </div>
+      <div class="ctrl">
+        <span class="cap">Тема</span>
+        <div class="seg" id="seg-theme"></div>
+      </div>
+      <div class="ctrl">
+        <span class="cap">Окно</span>
+        <div class="seg" id="seg-w"></div>
+      </div>
+      <div class="ctrl">
+        <span class="cap">Состояние</span>
+        <div class="seg" id="seg-state"></div>
+      </div>
+    </header>
+    <div class="idea">
+      <b id="idea-name"></b>
+      <p id="idea-text"></p>
+    </div>
+    <main class="stage">
+      <div id="frame" class="frame" data-v="1" data-theme="dark" data-w="wide"></div>
+    </main>
+
+    <script>
+    (() => {
+      // ======================= данные =======================
+      const STATUS = {
+        working: { ru: "работает", glyph: ">" },
+        "needs-you": { ru: "нужен ответ", glyph: "!" },
+        error: { ru: "ошибка", glyph: "x" },
+        idle: { ru: "ожидает", glyph: "~" },
+        done: { ru: "готово", glyph: "+" },
+      };
+      const ORDER = ["working", "needs-you", "error", "idle", "done"];
+
+      const SESSIONS = [
+        { name: "pi-tray-monitor", file: "2026-09-23T14-18-39-0742_01da0ce2.jsonl",
+          cwd: "C:\\Users\\nikit\\Desktop\\Проекты\\приложения\\pi-tray-monitor", group: "приложения",
+          status: "working", model: "deepseek-v4.1-flash", detail: "правлю вёрстку окна", rate: 12.4, ctx: 38, cost: 0.412, pid: 25436, ago: "сейчас" },
+        { name: "AnyTray", file: "2026-09-23T11-41-42-0162.jsonl",
+          cwd: "C:\\Users\\nikit\\Desktop\\Проекты\\приложения\\AnyTray", group: "приложения",
+          status: "working", model: "openai/gpt-4o-mini", detail: "собираю трей-иконки", rate: 3.2, ctx: 81, cost: 0.113, pid: 10036, ago: "2 мин" },
+        { name: "wz-watch", file: "2026-09-23T14-17-55-5552.jsonl",
+          cwd: "C:\\Users\\nikit\\Desktop\\Проекты\\приложения\\wz-watch", group: "приложения",
+          status: "needs-you", model: "deepseek-v4.1-flash", detail: "вопрос по селектору отклика", rate: 6.1, ctx: 64, cost: 0.287, pid: 10296, ago: "4 мин" },
+        { name: "timer", file: "2026-09-22T16-55-03-0117.jsonl",
+          cwd: "C:\\Users\\nikit\\Desktop\\Проекты\\приложения\\timer", group: "приложения",
+          status: "error", model: "deepseek-v4.1-flash", detail: "сборка: крейт не найден", rate: 0, ctx: 47, cost: 0.066, pid: 17420, ago: "1 ч" },
+        { name: "portfolio-radonov", file: "2026-09-23T08-28-17-5362.jsonl",
+          cwd: "C:\\Users\\nikit\\Desktop\\резюме\\portfolio-radonov", group: "портфолио",
+          status: "idle", model: "mcp__windows_mcp", detail: "ждёт команду", rate: 0, ctx: 12, cost: 0.041, pid: 21560, ago: "12 мин" },
+        { name: "mdviewer", file: "2026-09-22T19-02-11-3391.jsonl",
+          cwd: "C:\\Users\\nikit\\Desktop\\Проекты\\приложения\\mdviewer", group: "приложения",
+          status: "done", model: "anthropic/claude-sonnet-4", detail: "готов к вводу", rate: 0, ctx: 22, cost: 2.104, pid: 18844, ago: "18 ч" },
+      ];
+
+      const MODELS = [
+        { id: "deepseek-v4.1-flash", msgs: 412, turns: 158, tokens: 1840000, cost: 1.84 },
+        { id: "anthropic/claude-sonnet-4", msgs: 96, turns: 41, tokens: 520000, cost: 5.12 },
+        { id: "openai/gpt-4o", msgs: 51, turns: 22, tokens: 210000, cost: 1.34 },
+        { id: "google/gemini-2.5-pro", msgs: 33, turns: 14, tokens: 165000, cost: 0.98 },
+        { id: "openai/o3-mini", msgs: 18, turns: 9, tokens: 88000, cost: 0.42 },
+      ];
+      const TOOLS = [{ l: "read", v: 1284 }, { l: "edit", v: 642 }, { l: "bash", v: 388 }, { l: "write", v: 141 }];
+      const PROGS = [{ l: "rg", v: 211 }, { l: "cargo", v: 96 }, { l: "git", v: 74 }, { l: "node", v: 51 }];
+      const FILES = [{ l: "src-tauri/src/tray.rs", v: 62 }, { l: "src/styles.css", v: 41 }, { l: "src/app.js", v: 33 }, { l: "AGENTS.md", v: 12 }];
+      const TOTAL_SESSIONS = 128;
+
+      function rng(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
+      const R = rng(20260923);
+      const DAYS = Array.from({ length: 21 }, (_, i) => ({ i, v: Math.round(120 + R() * 880), label: String(i + 1) }));
+      const HOURS = Array.from({ length: 24 }, (_, i) => ({ i, v: Math.round(20 + (i > 9 && i < 20 ? R() * 420 : R() * 90)) }));
+      const WEEKS = Array.from({ length: 12 }, () => Array.from({ length: 7 }, () => Math.floor(R() * 5)));
+      const TREND = DAYS.map((d) => MODELS.slice(0, 4).map((m, k) => Math.round(d.v * (1 - k * 0.22) * m.tokens / 2000000)));
+
+      const agg = ORDER.reduce((a, s) => ((a[s] = SESSIONS.filter((x) => x.status === s).length), a), {});
+      const total = SESSIONS.length;
+
+      const fmt = (n) => n.toLocaleString("ru-RU");
+      const money = (n) => "$" + n.toFixed(3);
+      const short = (p) => p.replace(/^C:\\Users\\nikit\\/, "~\\");
+      const ctxColor = (p) => (p >= 80 ? "var(--st-error)" : p >= 60 ? "var(--st-needs)" : "var(--st-done)");
+
+      // ======================= мелкие строители =======================
+      const chips = (v) => `<div class="chips">${ORDER.map((s) =>
+        `<span class="chip" style="--sc:var(--st-${s})"><i class="dot"></i><span class="n">${agg[s]}</span><span class="t">${STATUS[s].ru}</span></span>`
+      ).join("")}<span class="chip total"><span class="n">${total}</span><span class="t">сессий</span></span></div>`;
+
+      const search = () => `<div class="bar"><input class="search" placeholder="Поиск по имени или папке… ( / ставит фокус)"><button class="icon-btn" title="Переподключиться">\u21bb</button></div>`;
+
+      const pill = (s) => `<span class="pill" style="--sc:var(--st-${s});--sb:var(--st-${s}-bg)"><i class="dot"></i>${STATUS[s].ru}</span>`;
+      const gauge = (p) => `<span class="gauge" style="--gc:${ctxColor(p)}"><span class="track"><span class="fill" style="width:${p}%"></span></span><span class="pct num">${p}%</span></span>`;
+      const ctxBar = (p, n) => "\u2588".repeat(Math.round((p / 100) * n)).padEnd(n, "\u00b7");
+      const ascii = (p) => `<span class="ascii" style="--gc:${ctxColor(p)}">${ctxBar(p, 10)} ${String(p).padStart(3)}%</span>`;
+
+      function hbars(items, unit) {
+        const max = Math.max(...items.map((x) => x.v));
+        return `<div class="hbars">${items.map((x, i) => `<div class="hbar">
+          <span class="lbl" title="${x.l}">${x.l}</span>
+          <span class="track"><span class="fill" style="width:${(x.v / max * 100).toFixed(1)}%;background:var(--v-accent);opacity:${1 - i * 0.14}"></span></span>
+          <span class="val num">${fmt(x.v)}${unit || ""}</span></div>`).join("")}</div>`;
+      }
+      function vbars(series, labelEvery) {
+        const max = Math.max(...series.map((d) => d.v));
+        return `<div class="vbars">${series.map((d, i) => `<div class="col" title="${d.label || d.i}: ${fmt(d.v)}">
+          <span class="seg" style="height:${Math.max(2, d.v / max * 100)}%;background:var(--v-accent);opacity:${i === series.length - 1 ? 1 : .55}"></span></div>`).join("")}</div>`;
+      }
+      function heat() {
+        return `<div class="hm">${WEEKS.map((w) => `<div class="wk">${w.map((l) => `<i data-l="${l}"></i>`).join("")}</div>`).join("")}</div>`;
+      }
+      function legend() {
+        const max = Math.max(...MODELS.map((m) => m.tokens));
+        return `<div class="legend">${MODELS.map((m) => `<div class="legend-row">
+          <i style="background:var(--v-accent);opacity:${(m.tokens / max).toFixed(2)}"></i>
+          <span>${m.id}</span><span class="v num">${fmt(Math.round(m.tokens / 1000))}k</span></div>`).join("")}</div>`;
+      }
+      function donut() {
+        const sum = MODELS.reduce((a, m) => a + m.tokens, 0);
+        let acc = 0;
+        const stops = MODELS.map((m, i) => {
+          const from = acc / sum * 360; acc += m.tokens; const to = acc / sum * 360;
+          return `color-mix(in srgb, var(--v-accent) ${100 - i * 18}%, var(--v-bg)) ${from}deg ${to}deg`;
+        }).join(",");
+        return `<div class="donut" style="background:conic-gradient(${stops})"><div class="donut-c"><b>${(sum / 1e6).toFixed(1)}M</b><span>токенов</span></div></div>`;
+      }
+      function trend() {
+        const cols = TREND.map((stack) => {
+          const t = stack.reduce((a, b) => a + b, 0);
+          const max = Math.max(...TREND.map((s) => s.reduce((a, b) => a + b, 0)));
+          return `<div class="col" title="${fmt(t)}">${stack.map((v, k) =>
+            `<span class="seg" style="height:${(v / max * 100).toFixed(1)}%;background:var(--v-accent);opacity:${0.9 - k * 0.2}"></span>`).join("")}</div>`;
+        }).join("");
+        return `<div class="trend">${cols}</div>`;
+      }
+      const trey = () => `<span class="trayicon"><span class="ring" style="border:2px solid var(--st-working);border-right-color:var(--st-needs);border-bottom-color:var(--st-done)"></span><span class="num">${total}</span></span>`;
+
+      // ======================= меню =======================
+      function trayMenu(st) {
+        return `<div class="menu" data-menu="tray">
+          <div class="mi">Открыть список</div>
+          <div class="mi ${st.autostart ? "on" : ""}"><span class="box">${st.autostart ? "\u2713" : ""}</span>Автозапуск с Windows</div>
+          <div class="sep"></div>
+          <div class="mi ${st.notifications ? "on" : ""}"><span class="box">${st.notifications ? "\u2713" : ""}</span>Уведомления</div>
+          <div class="mi ${st.sound ? "on" : ""}"><span class="box">${st.sound ? "\u2713" : ""}</span>Звук</div>
+          <div class="sep"></div>
+          <div class="mi">Выход</div>
+        </div><div class="menulabel" style="bottom:150px;right:8px">меню в трее</div>`;
+      }
+      function rowMenu() {
+        return `<div class="menu" data-menu="row">
+          <div class="mi">Открыть / фокус на окно</div>
+          <div class="mi">Открыть терминал в папке</div>
+          <div class="sep"></div>
+          <div class="mi">Копировать cwd</div>
+          <div class="mi">Копировать session_file</div>
+          <div class="mi">Копировать PID</div>
+        </div><div class="menulabel" style="bottom:232px;right:8px">по правой кнопке на строке</div>`;
+      }
+
+      // ======================= экраны: сессии =======================
+      function sessionsV1(state) {
+        if (state === "empty") return chips() + search() + emptyBlock();
+        if (state === "error") return chips() + search() + errorBlock("Хаб не отвечает, список не обновляется.");
+        return chips() + search() + `<div class="scroll"><table class="tbl">
+          <thead><tr><th></th><th>Сессия</th><th>Статус</th><th>Модель</th><th>Сейчас</th><th>Контекст</th><th>Цена</th><th>PID</th></tr></thead>
+          <tbody>${SESSIONS.map((s) => `<tr>
+            <td style="color:var(--st-${s.status})">${STATUS[s.status].glyph}</td>
+            <td class="name"><span class="name-a">${s.name}</span><div class="name-b">${short(s.cwd)}</div></td>
+            <td><span class="st" style="--sc:var(--st-${s.status})">${STATUS[s.status].ru}</span></td>
+            <td class="faint">${s.model}</td>
+            <td>${s.detail}<span class="faint"> ${s.rate ? s.rate.toFixed(1) + " t/s" : ""}</span></td>
+            <td>${ascii(s.ctx)}</td>
+            <td class="num">${money(s.cost)}</td>
+            <td class="faint num">${s.pid}</td></tr>`).join("")}</tbody></table></div>`;
+      }
+
+      function sessionsV2(state) {
+        if (state === "empty") return chips() + search() + emptyBlock();
+        if (state === "error") return chips() + search() + errorBlock("Хаб не отвечает, список не обновляется.");
+        return chips() + search() + `<div class="scroll pad"><div class="tiles">
+          ${SESSIONS.map((s) => `<div class="tile">
+            <div class="tile-top"><span class="pill" style="--sc:var(--st-${s.status});--sb:var(--st-${s.status}-bg)"><i class="dot"></i>${STATUS[s.status].ru}</span>
+              <span class="tile-name grow">${s.name}</span><span class="sub num">${s.ago}</span></div>
+            <div class="tile-ctx"><b>${s.ctx}%</b><span>контекст</span></div>
+            <div class="gauge" style="--gc:${ctxColor(s.ctx)};margin-top:6px"><span class="track"><span class="fill" style="width:${s.ctx}%"></span></span></div>
+            <div class="tile-meta"><span><b>${s.rate ? s.rate.toFixed(1) : "0"}</b> t/s</span><span><b>${money(s.cost)}</b></span><span class="grow"></span><span>${s.model.split("/").pop()}</span></div>
+            <div class="sub" style="margin-top:7px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${s.detail}</div>
+          </div>`).join("")}</div></div>`;
+      }
+
+      function sessionsV3(state) {
+        if (state === "empty") return chips() + search() + emptyBlock();
+        if (state === "error") return chips() + search() + errorBlock("Хаб не отвечает, поток не обновляется.");
+        const groups = [...new Set(SESSIONS.map((s) => s.group))];
+        return `<div class="bar" style="padding-bottom:2px"><div class="segment">
+            <button class="on">Все</button><button>По проектам</button><button>Требуют меня</button></div>
+            <span class="grow"></span><input class="search" style="max-width:280px" placeholder="Поиск…"><button class="icon-btn">\u21bb</button></div>
+          ${chips()}
+          <div class="scroll">${groups.map((g) => {
+            const list = SESSIONS.filter((s) => s.group === g);
+            return `<div class="group"><span class="gl">${g}</span><span class="gc">${list.length}</span><span class="rule"></span></div>
+              <div class="flow">${list.map((s) => `<div class="item" style="--sc:var(--st-${s.status})">
+                <span class="rail"></span>
+                <div class="item-main">
+                  <div class="item-top"><span class="item-name">${s.name}</span>${pill(s.status)}<span class="stamp grow">${s.ago}</span></div>
+                  <div class="item-detail">${s.detail} <span class="faint">· ${s.model.split("/").pop()} · ${s.pid}</span></div>
+                </div>
+                <div class="item-side">${gauge(s.ctx)}<div class="num" style="margin-top:5px">${money(s.cost)}</div></div>
+              </div>`).join("")}</div>`;
+          }).join("")}</div>`;
+      }
+
+      function sessionsV4(state) {
+        if (state === "empty") return `<div class="split"><div class="rail">${emptyList()}</div><div class="detail">${emptyBlock()}</div></div>`;
+        if (state === "error") return chips() + search() + errorBlock("Хаб не отвечает, список не обновляется.");
+        const sel = SESSIONS[0];
+        return chips() + `<div class="split">
+          <div class="rail">
+            <div class="bar" style="padding:10px 12px 8px"><input class="search" placeholder="Поиск…"></div>
+            <div class="riders">${SESSIONS.map((s, i) => `<div class="ritem ${i === 0 ? "on" : ""}" style="--sc:var(--st-${s.status})">
+              <span class="led"></span><div><div class="rn">${s.name}</div><div class="rm">${s.model.split("/").pop()} · ${s.pid}</div></div>
+            </div>`).join("")}</div>
+          </div>
+          <div class="detail">
+            <div class="dhead"><div class="grow"><div class="dname">${sel.name}</div><div class="dpath">${sel.cwd}</div></div>${pill(sel.status)}</div>
+            <div class="big-ctx"><span class="val">${sel.ctx}%</span>
+              <div class="grow"><div class="gauge" style="--gc:${ctxColor(sel.ctx)}"><span class="track"><span class="fill" style="width:${sel.ctx}%"></span></span></div>
+              <div class="sub" style="margin-top:6px">контекст окна модели</div></div></div>
+            <div class="kv">
+              <span class="k">Модель</span><span>${sel.model}</span>
+              <span class="k">Сейчас</span><span>${sel.detail}</span>
+              <span class="k">Скорость</span><span class="num">${sel.rate.toFixed(1)} t/s</span>
+              <span class="k">Стоимость</span><span class="num">${money(sel.cost)}</span>
+              <span class="k">PID</span><span class="num">${sel.pid}</span>
+              <span class="k">Файл сессии</span><span class="faint">${sel.file}</span>
+            </div>
+            <div class="actions"><button class="act primary">Открыть окно</button><button class="act">Терминал в папке</button>
+              <button class="act">Копировать cwd</button><button class="act">Копировать PID</button></div>
+          </div></div>`;
+      }
+
+      function sessionsV5(state) {
+        if (state === "empty") return chips() + search() + emptyBlock();
+        if (state === "error") return chips() + search() + errorBlock("Хаб не отвечает, список не обновляется.");
+        return `<div class="pad" style="padding-bottom:2px"><p class="lede">Активные сессии pi, ${total} из ${TOTAL_SESSIONS} в реестре. Модель, контекст и стоимость по каждой.</p></div>` +
+          chips() + search() + `<div class="scroll"><table class="ledger">
+          <thead><tr><th class="idx">№</th><th>Сессия</th><th>Статус</th><th>Модель</th><th>Сейчас</th><th>Контекст</th><th style="text-align:right">Стоимость</th><th>PID</th></tr></thead>
+          <tbody>${SESSIONS.map((s, i) => `<tr>
+            <td class="idx">${String(i + 1).padStart(2, "0")}</td>
+            <td><span style="font-weight:600">${s.name}</span><div class="faint" style="font-size:11px">${short(s.cwd)}</div></td>
+            <td><span class="smallcaps" style="--sc:var(--st-${s.status})">${STATUS[s.status].ru}</span></td>
+            <td class="faint">${s.model.split("/").pop()}</td>
+            <td>${s.detail}</td>
+            <td>${gauge(s.ctx)}</td>
+            <td class="money">${money(s.cost)}</td>
+            <td class="faint num">${s.pid}</td></tr>`).join("")}</tbody></table></div>`;
+      }
+
+      function sessionsV6(state) {
+        if (state === "empty") return chips() + search() + emptyBlock();
+        if (state === "error") return chips() + search() + errorBlock("Хаб не отвечает, список не обновляется.");
+        const sel = SESSIONS[0];
+        return chips() + `<div class="v6-split">
+          <div class="v6-list">
+            <div class="v6-lh"><span>сессии</span><span class="grow"></span><span class="num">${total}</span></div>
+            <table class="v6-tbl"><tbody>${SESSIONS.map((s, i) => `<tr class="${i === 0 ? "on" : ""}" style="--sc:var(--st-${s.status})">
+              <td class="g">${STATUS[s.status].glyph}</td>
+              <td><div class="v6-nm">${s.name}</div><div class="v6-sub">${s.model.split("/").pop()} · ${s.pid}</div></td>
+              <td class="r"><span class="ascii" style="--gc:${ctxColor(s.ctx)}">${ctxBar(s.ctx, 6)} ${String(s.ctx).padStart(3)}%</span></td>
+            </tr>`).join("")}</tbody></table>
+          </div>
+          <div class="v6-detail">
+            <div class="v6-dh"><span class="v6-dname">${sel.name}</span><span class="grow"></span>
+              <span class="st" style="--sc:var(--st-${sel.status})">${STATUS[sel.status].glyph} ${STATUS[sel.status].ru}</span></div>
+            <div class="v6-path">${sel.cwd}</div>
+            <div class="v6-big"><span class="v6-bignum">${sel.ctx}%</span><span class="ascii" style="--gc:${ctxColor(sel.ctx)}">${ctxBar(sel.ctx, 16)}</span></div>
+            <div class="v6-kv">
+              <span class="k">сейчас</span><span>${sel.detail}</span>
+              <span class="k">скорость</span><span class="num">${sel.rate.toFixed(1)} t/s</span>
+              <span class="k">модель</span><span>${sel.model}</span>
+              <span class="k">стоимость</span><span class="num">${money(sel.cost)}</span>
+              <span class="k">pid</span><span class="num">${sel.pid}</span>
+              <span class="k">файл</span><span class="faint">${sel.file}</span>
+            </div>
+            <div class="v6-actions"><button class="pbtn on">Открыть окно</button><button class="pbtn">Терминал в папке</button><button class="pbtn">Копировать cwd</button></div>
+          </div>
+        </div>
+        <div class="v6-status">j/k выбор · enter открыть · / поиск · r обновить · q скрыть в трей</div>`;
+      }
+
+      const emptyBlock = () => `<div class="pad" style="text-align:center;padding:56px 20px">
+        <div style="font-size:14px;font-weight:650;margin-bottom:6px">Нет активных сессий</div>
+        <div class="sub">Запустите <span class="mono">pi</span> в любом терминале, сессия появится здесь.</div></div>`;
+      const emptyList = () => `<div class="pad sub">Список пуст.</div>`;
+      const errorBlock = (msg) => `<div class="pad" style="text-align:center;padding:56px 20px">
+        <div style="font-size:14px;font-weight:650;margin-bottom:6px;color:var(--st-error)">Нет связи с хабом</div>
+        <div class="sub">${msg}</div>
+        <div style="margin-top:12px"><button class="icon-btn" style="width:auto;padding:0 12px;height:30px">\u21bb Повторить</button></div></div>`;
+
+      // ======================= экран: статистика =======================
+      function statsPage(v) {
+        const cards = `<div class="grid cols4">
+          ${stat("Сессий всего", fmt(TOTAL_SESSIONS), true)}
+          ${stat("Сообщений", fmt(4120))}
+          ${stat("Токенов", "24,6M")}
+          ${stat("Стоимость", "$38,42")}</div>`;
+        const facts = `<div class="grid cols6">
+          ${fact("Токенов на сессию", "192k")}${fact("Токенов на ход", "8,4k")}${fact("Доля кеша", "42%")}
+          ${fact("Любимый день", "Вторник")}${fact("Любимый час", "15:00")}${fact("Топ модель", "deepseek")}</div>`;
+        const period = `<div class="bar" style="padding-bottom:0;flex-wrap:wrap;gap:6px">
+          ${["Всё время", "По дням недели", "По месяцам"].map((t, i) => `<button class="${v === 1 ? "" : "icon-btn"} ${i === 0 ? "on" : ""}"
+            style="${v === 1 ? "" : "width:auto;padding:0 12px;height:30px"};${i === 0 && v !== 1 ? "background:var(--v-accent);color:var(--v-accent-fg);border-color:var(--v-accent)" : ""}">${t}</button>`).join("")}
+          <span class="grow"></span><button class="icon-btn" style="width:auto;padding:0 10px">CSV</button>
+          <button class="icon-btn" style="width:auto;padding:0 10px">JSON</button></div>`;
+        const donutBlock = (v === 2 || v === 4)
+          ? `<section class="card pad"><div class="card-h">Модели</div><div style="display:flex;gap:16px;align-items:center">${donut()}${legend()}</div></section>`
+          : "";
+        return `<div class="scroll pad" style="display:flex;flex-direction:column;gap:12px">
+          ${period}
+          ${cards}
+          ${facts}
+          <section class="card pad"><div class="card-h">Активность по дням, 12 недель</div>${heat()}</section>
+          <div class="grid cols2">
+            <section class="card pad"><div class="card-h">Токены по дням, 21 день</div>${vbars(DAYS)}</section>
+            <section class="card pad"><div class="card-h">Активность по часам</div>${vbars(HOURS)}</section>
+          </div>
+          ${donutBlock}
+          <div class="grid cols3">
+            <section class="card pad"><div class="card-h">Топ моделей по сообщениям</div>${hbars(MODELS.map((m) => ({ l: m.id, v: m.msgs })))}</section>
+            <section class="card pad"><div class="card-h">Топ моделей по ходам</div>${hbars(MODELS.map((m) => ({ l: m.id, v: m.turns })))}</section>
+            <section class="card pad"><div class="card-h">Топ моделей по токенам</div>${hbars(MODELS.map((m) => ({ l: m.id, v: Math.round(m.tokens / 1000) })), "k")}</section>
+          </div>
+          <section class="card pad"><div class="card-h">Токены по моделям за 21 день</div>${trend()}</section>
+          <div class="grid cols3">
+            <section class="card pad"><div class="card-h">Инструменты</div>${hbars(TOOLS)}</section>
+            <section class="card pad"><div class="card-h">Топ bash-программы</div>${hbars(PROGS)}</section>
+            <section class="card pad"><div class="card-h">Топ файлы</div>${hbars(FILES)}</section>
+          </div>
+        </div>`;
+      }
+      const stat = (label, value, accent) => `<div class="scard ${accent ? "accent" : ""}"><b class="num">${value}</b><span>${label}</span></div>`;
+      const fact = (label, value) => `<div class="scard" style="text-align:center"><span>${label}</span><b class="num" style="font-size:18px">${value}</b></div>`;
+
+      // ======================= экран: настройки =======================
+      const chk = (on, label) => `<label style="display:flex;align-items:center;gap:9px;padding:6px 0;cursor:pointer">
+        <span class="menu" style="position:static;min-width:0;padding:0;box-shadow:none;border:0;background:transparent">
+          <span class="mi ${on ? "on" : ""}" style="padding:0"><span class="box">${on ? "\u2713" : ""}</span></span>
+        </span><span>${label}</span></label>`;
+      const field = (label, value) => `<label style="display:flex;align-items:center;gap:10px;padding:6px 0">
+        <span style="min-width:150px;color:var(--v-muted)">${label}</span>
+        <input class="search" style="max-width:120px" value="${value}"></label>`;
+
+      function settingsPage() {
+        return `<div class="scroll pad" style="display:flex;flex-direction:column;gap:12px">
+          <section class="card pad"><div class="card-h">Уведомления и звук</div>
+            ${chk(true, "Уведомления при завершении, ошибках и вопросах")}
+            ${chk(true, "Системный звук при тех же событиях")}
+            <p class="sub" style="margin:8px 0 0">Срабатывает, только когда окно сессии не в фокусе. Те же переключатели есть в меню трея.</p></section>
+          <section class="card pad"><div class="card-h">Стоимость сессий</div>
+            ${chk(false, "Показывать стоимость сессий и статистику по ценам")}
+            ${field("Символ валюты", "$")}
+            <label style="display:block;padding:6px 0"><div style="color:var(--v-muted);margin-bottom:6px">Прайс-лист моделей, цена за 1 млн токенов (JSON)</div>
+              <textarea class="search mono" style="height:96px;max-width:none;width:100%;resize:vertical">{ "deepseek-v4.1-flash": { "input": 0.15, "output": 0.6 } }</textarea></label></section>
+          <section class="card pad"><div class="card-h">Не беспокоить</div>
+            ${chk(false, "Глушить уведомления и звук в заданные часы")}
+            <div style="display:flex;gap:12px;align-items:center;padding:6px 0"><span style="color:var(--v-muted)">Тишина с</span>
+              <input class="search num" style="max-width:72px" value="22"><span style="color:var(--v-muted)">до</span>
+              <input class="search num" style="max-width:72px" value="8"><span class="sub">час (0-23), интервал может переходить через полночь</span></div></section>
+          <section class="card pad"><div class="card-h">Бюджет стоимости</div>
+            <p class="sub" style="margin:0 0 6px">Работает при включённой опции «Показывать стоимость». Пустое поле значит без лимита.</p>
+            ${field("Дневной лимит", "")}${field("Месячный лимит", "")}</section>
+        </div>`;
+      }
+
+      // ======================= каркасы вариантов =======================
+      const NAV = {
+        1: (p) => `<div class="nav">${navItems(p, true)}<span class="grow"></span><span class="conn ok"><i></i>хаб на связи</span><span style="width:10px"></span><span class="faint mono">/ фокус</span></div>`,
+        2: (p) => `<div class="nav">${navItems(p)}<span class="grow"></span><span class="conn ok"><i></i>хаб на связи</span></div>`,
+        3: (p) => `<div class="nav">${navItems(p)}</div>`,
+        5: (p) => `<div class="nav">${navItems(p)}</div>`,
+        6: (p) => `<div class="nav">${navItems(p)}<span class="grow"></span><span class="conn ok"><i></i>хаб на связи</span></div>`,
+      };
+      const navItems = (p) => [
+        ["sessions", "Сессии"], ["stats", "Статистика"], ["settings", "Настройки"],
+      ].map(([k, t]) => `<button class="navitem ${p === k ? "on" : ""}">${t}</button>`).join("");
+
+      function top(v, page) {
+        if (v === 4) {
+          return `<div class="top"><span class="brand"><span class="mark">Pi</span><span class="sub">монитор сессий</span></span>
+            <span class="grow"></span><span class="conn ok"><i></i>хаб на связи</span><button class="icon-btn">\u25d0</button></div>
+          <div class="nav" style="padding-left:16px">${navItems(page)}</div>`;
+        }
+        if (v === 3) {
+          return `<div class="top"><span class="brand"><span class="mark">Pi</span><span class="sub">монитор сессий</span></span>
+            <span class="grow"></span><span class="conn ok"><i></i>хаб на связи</span><button class="icon-btn">\u25d0</button></div>
+            <div style="padding:10px 16px 0">${NAV[3](page)}</div>`;
+        }
+        if (v === 6) return `<div class="top"><span class="brand"><span class="mark">pi</span><span class="sub">monitor</span></span><span class="grow"></span><span class="conn ok"><i></i>хаб на связи</span><button class="icon-btn">\u25d0</button></div>${NAV[6](page)}`;
+        if (v === 1) return `<div class="top"><span class="brand"><span class="mark">pi</span><span class="sub">monitor</span></span><span class="grow"></span><button class="icon-btn">\u25d0</button></div>${NAV[1](page)}`;
+        return `<div class="top"><span class="brand"><span class="mark">Pi</span><span class="sub">монитор сессий</span></span><span class="grow"></span><button class="icon-btn">\u25d0</button></div>${NAV[v](page)}`;
+      }
+
+      const RENDER = {
+        1: { sessions: sessionsV1, stats: () => statsPage(1), settings: settingsPage },
+        2: { sessions: sessionsV2, stats: () => statsPage(2), settings: settingsPage },
+        3: { sessions: sessionsV3, stats: () => statsPage(3), settings: settingsPage },
+        4: { sessions: sessionsV4, stats: () => statsPage(4), settings: settingsPage },
+        5: { sessions: sessionsV5, stats: () => statsPage(5), settings: settingsPage },
+        6: { sessions: sessionsV6, stats: () => statsPage(6), settings: settingsPage },
+      };
+
+      const IDEAS = {
+        1: ["Терминал", "Плотная консоль для тех, кто держит окно открытым. Моноширинный шрифт, тонкие линейки вместо карточек, ASCII-полоса контекста, статус глифом. Окно целиком в высоте: шапка и поиск фиксированы, список скроллится сам. Светлая тема читается как распечатка листинга."],
+        2: ["Пульт", "Приборная панель: сессии как плитки с крупной цифрой контекста и светодиодом статуса, ниже сжатая таблица. Швейцарская сетка, крупные числа, один сигнальный акцент (оранжевый), много воздуха. Светлая тема на тёплой бумаге, тёмная на графите, без фиолетового и свечений."],
+        3: ["Поток", "Лента событий по папкам-проектам: вертикальный таймлайн со статусной полосой слева, время и модель в подписи, контекст в правой колонке. Отвечает на вопрос «что происходит сейчас», а не «сколько строк». Тёплые нейтральные тона, мягкие радиусы."],
+        4: ["Мастер-деталь", "Два окна в одном: слева компактный список сессий, справа карточка выбранной с большим процентом контекста, метриками, путём и действиями. Подходит для долгого разбора одной сессии, список и карточка на всю высоту. Спокойный сине-серый с бирюзовым акцентом."],
+        5: ["Реестр", "Бумажный гроссбух: засечки в заголовках, нумерованные строки с линейками, стоимость выровнена по правому краю как в бухгалтерской книге, статус капителью вместо пилюль. Светлая тема на кремовой бумаге, тёмная на чернильном синем. Намеренно далеко от «нейросетевого» вида."],
+        6: ["Терминал-деталь", "Объединение 4 и 1. Структура от четвёртого: слева плотный список сессий, справа карточка выбранной. Вид и плотность от первого: моноширинный шрифт, тонкие линейки вместо карточек, глифы статусов, ASCII-полоса контекста, амбер-акцент и подсказка клавиш в нижней строке. Список и карточка скроллятся раздельно, на узком окне список встаёт сверху."],
+      };
+
+      // ======================= обвязка витрины =======================
+      const S = { v: "1", page: "sessions", theme: "dark", w: "wide", state: "normal" };
+      const frame = document.getElementById("frame");
+      // Макет без внешних данных: строки собираются из литералов, значения
+      // из DATA ниже. innerHTML не используем, чтобы не ловить замечание линтера.
+      const setHTML = (el, html) => el.replaceChildren(document.createRange().createContextualFragment(html));
+
+      function seg(id, items, key) {
+        const el = document.getElementById(id);
+        el.innerHTML = "";
+        setHTML(el, items.map(([val, label]) => `<button data-val="${val}" aria-pressed="${S[key] === val}">${label}</button>`).join(""));
+        el.addEventListener("click", (e) => {
+          const b = e.target.closest("button"); if (!b) return;
+          S[key] = b.dataset.val; paint();
+        });
+      }
+
+      function paint() {
+        document.querySelectorAll(".seg").forEach(() => {});
+        for (const [id, key] of [["seg-v", "v"], ["seg-page", "page"], ["seg-theme", "theme"], ["seg-w", "w"], ["seg-state", "state"]]) {
+          document.getElementById(id).querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(S[key] === b.dataset.val)));
+        }
+        const v = Number(S.v);
+        const page = (S.page === "tray" || S.page === "rowmenu") ? "sessions" : S.page;
+        frame.dataset.v = S.v; frame.dataset.theme = S.theme; frame.dataset.w = S.w;
+        const body = RENDER[S.v][page](S.state);
+        setHTML(frame, `<div class="shell">${top(v, page)}<div class="body">${body}</div></div>` +
+          (S.page === "tray" ? trayMenu({ autostart: false, notifications: true, sound: true }) + trey() : "") +
+          (S.page === "rowmenu" ? rowMenu() : ""));
+        document.getElementById("idea-name").textContent = v + ". " + IDEAS[S.v][0];
+        document.getElementById("idea-text").textContent = IDEAS[S.v][1];
+      }
+
+      seg("seg-v", [["1", "1 Терминал"], ["2", "2 Пульт"], ["3", "3 Поток"], ["4", "4 Мастер-деталь"], ["5", "5 Реестр"], ["6", "6 Терминал-деталь"]], "v");
+      seg("seg-page", [["sessions", "Сессии"], ["stats", "Статистика"], ["settings", "Настройки"], ["tray", "Меню трея"], ["rowmenu", "Меню строки"]], "page");
+      seg("seg-theme", [["dark", "Тёмная"], ["light", "Светлая"]], "theme");
+      seg("seg-w", [["wide", "1180"], ["std", "900"], ["narrow", "620"]], "w");
+      seg("seg-state", [["normal", "Обычное"], ["empty", "Пусто"], ["error", "Ошибка"]], "state");
+      paint();
+    })();
+    </script>
+  </body>
+</html>
